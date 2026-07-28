@@ -56,6 +56,17 @@ npm run desktop:build
 构建要求 Apple Silicon Mac、Xcode Command Line Tools、Node.js、Rust 和锁文件
 指定的 Python 构建依赖。
 
+## Windows x64 复现
+
+Windows 端不能复制 macOS 的 `.app`、DMG 或 Sidecar 二进制直接运行，应从同一份
+源码构建 Windows 原生安装包。给 Windows Agent 的完整工程交接入口是：
+
+- [Windows Agent 执行入口](docs/windows-port/00_READ_THIS_FIRST.md)
+- [完整交接说明](docs/windows-port/WINDOWS_AGENT_HANDOFF.md)
+
+交接资料涵盖架构、接口、安全边界、Windows 平台实现、构建打包、使用方法、
+测试矩阵和发布门禁。Windows 首版目标限定为 Windows 10/11 x64。
+
 ## 验证
 
 ```bash

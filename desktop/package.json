@@ -1,0 +1,41 @@
+{
+  "name": "tliao-desktop",
+  "private": true,
+  "version": "0.1.2",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc && vite build && npm run verify:bundle",
+    "build:qa": "VITE_HUB_URL=http://127.0.0.1:18765 tsc && VITE_HUB_URL=http://127.0.0.1:18765 vite build && npm run verify:bundle",
+    "prepare:runtime": "node scripts/prepare-runtime-assets.mjs",
+    "verify:bundle": "node scripts/verify-production-bundle.mjs",
+    "verify:macos": "node scripts/verify-macos-package.mjs",
+    "verify:security": "node scripts/security-release-gate.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "preview": "vite preview --host 127.0.0.1",
+    "tauri": "tauri",
+    "desktop:dev": "npm run prepare:runtime && tauri dev --config src-tauri/tauri.dev.conf.json",
+    "desktop:build": "npm run prepare:runtime && tauri build && bash scripts/finalize-macos-bundle.sh && npm run verify:macos",
+    "desktop:build:qa": "npm run prepare:runtime && tauri build --features qa --config src-tauri/tauri.qa.conf.json --bundles app"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.11.1",
+    "react": "19.1.1",
+    "react-dom": "19.1.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.11.4",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.3.0",
+    "@testing-library/user-event": "^14.6.1",
+    "@types/react": "19.1.10",
+    "@types/react-dom": "19.1.7",
+    "@vitejs/plugin-react": "4.7.0",
+    "jsdom": "^26.1.0",
+    "terser": "5.49.0",
+    "typescript": "5.8.3",
+    "vite": "7.3.6",
+    "vitest": "^4.1.10"
+  }
+}

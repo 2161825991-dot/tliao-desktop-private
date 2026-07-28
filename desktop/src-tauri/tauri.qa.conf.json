@@ -1,0 +1,56 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "t聊 QA",
+  "identifier": "com.tliao.desktop.qa",
+  "build": {
+    "beforeBuildCommand": "npm run build:qa",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "t聊 QA",
+        "width": 1180,
+        "height": 800,
+        "minWidth": 900,
+        "minHeight": 620,
+        "resizable": true,
+        "visible": true,
+        "center": true,
+        "backgroundColor": "#f8f9f8",
+        "devtools": false,
+        "zoomHotkeysEnabled": false
+      }
+    ],
+    "security": {
+      "freezePrototype": true,
+      "dangerousDisableAssetCspModification": false,
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:18765 ws://127.0.0.1:18765; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "category": "DeveloperTool",
+    "shortDescription": "t聊隔离质量验证客户端",
+    "longDescription": "使用独立端口、数据目录和Keychain服务的t聊质量验证构建。",
+    "resources": [
+      "resources/runtime/AgentHubServer",
+      "resources/runtime/AgentHubSecretStore",
+      "resources/runtime/runtime-manifest.json"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "13.0",
+      "signingIdentity": "-",
+      "hardenedRuntime": true
+    }
+  }
+}

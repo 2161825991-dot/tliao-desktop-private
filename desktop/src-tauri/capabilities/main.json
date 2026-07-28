@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-window",
+  "description": "t聊主窗口仅使用核心窗口和自有命令，不开放 shell、fs、process、http 或环境变量能力。",
+  "windows": ["main"],
+  "permissions": [
+    "allow-tliao-commands",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:webview:deny-internal-toggle-devtools"
+  ]
+}

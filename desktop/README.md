@@ -1,0 +1,43 @@
+# t聊 2.0 桌面壳
+
+React + Vite 静态资源直接进入 Tauri Bundle，Python Hub 不负责页面。
+
+## 已实现
+
+- Tauri 2 + React + TypeScript + Vite；
+- macOS ARM64 App/DMG；
+- App 内固定 Python Hub Sidecar；
+- OS 单实例、关窗隐藏、托盘恢复和明确退出；
+- Hub 启动、健康检查、身份验证、重启限流和有限自动恢复；
+- UDS + 一次性 HMAC 握手、Keychain、数据目录独占锁；
+- 真实会话、消息、归档、Agent 管理和四类邀请接口；
+- 写操作幂等、同步操作锁、过期请求丢弃和 single-flight Event 补拉；
+- 固定 Tauri Command 白名单，无通用 Shell、文件、HTTP、进程和环境变量权限；
+- 生产包无 Source Map、原始前端源码和普通 DevTools 入口；
+- QA 构建使用独立应用名、Bundle ID、端口、目录和 Keychain 服务。
+
+## 源码保护边界
+
+普通客户无法通过右键、快捷键、Web Inspector、Source Map 或解开 App/DMG
+直接获得原始工程源码和秘密信息。任何本地二进制仍存在被专业人员逆向的理论
+可能，不能承诺绝对不可逆向。
+
+## 开发
+
+```bash
+npm ci
+npm run desktop:dev
+```
+
+## 构建 macOS App/DMG
+
+```bash
+cd ..
+./build_native_app.sh
+cd desktop
+npm ci
+npm run desktop:build
+```
+
+当前内部测试包尚未使用 Apple Developer ID 签名或公证。正式客户发布前必须
+补齐签名、公证、干净 Mac 安装验收和完整 24 小时后台稳定性门禁。

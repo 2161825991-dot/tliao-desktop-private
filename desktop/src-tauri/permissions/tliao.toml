@@ -1,0 +1,21 @@
+[[permission]]
+identifier = "allow-tliao-commands"
+description = "Allow only the fixed t聊 desktop commands exposed to the main window."
+commands.allow = [
+  "get_runtime_config",
+  "get_runtime_status",
+  "begin_admin_session",
+  "set_launch_at_login",
+  "complete_onboarding",
+  "set_agent_plane_enabled",
+  "start_hub",
+  "restart_hub",
+  "show_window",
+  "hide_window",
+  "open_logs_directory",
+  "export_diagnostics",
+  "check_update",
+  "install_update",
+  "notify_new_message",
+  "quit_app",
+]

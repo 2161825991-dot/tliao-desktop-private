@@ -1,0 +1,5101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>t聊</title>
+  <link rel="icon" type="image/png" href="tliao-icon.png">
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #d9dde3;
+      color: #15181d;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background: #d9dde3;
+      overflow: hidden;
+    }
+
+    button,
+    input,
+    textarea,
+    select {
+      font: inherit;
+    }
+
+    button {
+      border: 0;
+      cursor: pointer;
+    }
+
+    .shell {
+      width: 100vw;
+      height: 100vh;
+      margin: 0;
+      display: grid;
+      grid-template-columns: 64px 330px minmax(0, 1fr);
+      overflow: hidden;
+      border: 0;
+      border-radius: 0;
+      background: #f5f5f5;
+      box-shadow: none;
+    }
+
+    .rail {
+      position: relative;
+      z-index: 4;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      padding: 16px 0;
+      background: #2d3139;
+      color: #d7dbe2;
+    }
+
+    .avatar {
+      display: grid;
+      place-items: center;
+      width: 38px;
+      height: 38px;
+      border-radius: 6px;
+      overflow: hidden;
+      background: #101426;
+      color: #ffffff;
+      font-weight: 700;
+    }
+
+    .avatar img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .rail-button {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      border-radius: 6px;
+      background: transparent;
+      color: #cfd4dc;
+      font-size: 0;
+    }
+
+    .rail-button.active,
+    .rail-button:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: #ffffff;
+    }
+
+    .rail-icon {
+      width: 22px;
+      height: 22px;
+      stroke: currentColor;
+      stroke-width: 1.9;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .rail-button::after {
+      content: attr(data-label);
+      position: absolute;
+      left: 48px;
+      top: 50%;
+      z-index: 12;
+      transform: translateY(-50%) translateX(-4px);
+      min-width: max-content;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 4px;
+      background: rgba(28, 32, 39, 0.94);
+      color: #ffffff;
+      font-size: 12px;
+      line-height: 30px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.12s ease, transform 0.12s ease;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+    }
+
+    .rail-button:hover::after {
+      opacity: 1;
+      transform: translateY(-50%) translateX(0);
+    }
+
+    .rail-badge {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      min-width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      padding: 0 4px;
+      background: #d94b4b;
+      color: #ffffff;
+      font-size: 10px;
+      line-height: 16px;
+      text-align: center;
+    }
+
+    .rail-badge:empty {
+      display: none;
+    }
+
+    .rail-spacer {
+      flex: 1;
+    }
+
+    .sidebar {
+      display: flex;
+      min-width: 0;
+      flex-direction: column;
+      background: #ededed;
+      border-right: 1px solid #d3d6dc;
+    }
+
+    .searchbar {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 36px;
+      gap: 8px;
+      padding: 14px 12px 10px;
+      border-bottom: 1px solid #d7d9de;
+    }
+
+    .searchbar input {
+      width: 100%;
+      height: 36px;
+      border: 0;
+      border-radius: 4px;
+      padding: 0 12px;
+      outline: none;
+      background: #dbdde1;
+      color: #1c2027;
+    }
+
+    .add-button {
+      height: 36px;
+      border-radius: 4px;
+      background: #dbdde1;
+      color: #313742;
+      font-size: 22px;
+      line-height: 1;
+    }
+
+    .agent-strip {
+      padding: 10px 12px;
+      border-bottom: 1px solid #d7d9de;
+      background: #e9e9e9;
+    }
+
+    .agent-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .agent-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 142px;
+      height: 26px;
+      padding: 0 8px;
+      border-radius: 4px;
+      background: #ffffff;
+      color: #424956;
+      font-size: 12px;
+    }
+
+    .agent-chip span:last-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .member-list {
+      display: grid;
+      gap: 8px;
+      margin-top: 8px;
+      max-height: 180px;
+      overflow: auto;
+      padding: 8px;
+      border: 1px solid #e1e5eb;
+      border-radius: 6px;
+      background: #f8f9fb;
+    }
+
+    .member-item {
+      display: grid;
+      grid-template-columns: 22px 30px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 8px;
+      min-height: 34px;
+      color: #303744;
+      font-size: 13px;
+    }
+
+    .member-avatar {
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 4px;
+      background: #6f8fbf;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .member-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .member-status {
+      color: #8a919d;
+      font-size: 12px;
+    }
+
+    .member-item.offline {
+      opacity: 0.72;
+    }
+
+    .mention-menu {
+      position: fixed;
+      display: none;
+      width: 260px;
+      max-height: 260px;
+      overflow: auto;
+      z-index: 8;
+      border: 1px solid #d8dce3;
+      border-radius: 6px;
+      background: #ffffff;
+      box-shadow: 0 12px 30px rgba(27, 35, 48, 0.16);
+      padding: 6px;
+    }
+
+    .mention-menu.open {
+      display: block;
+    }
+
+    .mention-option {
+      display: grid;
+      grid-template-columns: 28px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+      color: #202733;
+      font-size: 13px;
+    }
+
+    .mention-option:hover,
+    .mention-option.active {
+      background: #edf2f8;
+    }
+
+    .mention-option .member-status {
+      justify-self: end;
+    }
+
+    .dot {
+      flex: 0 0 auto;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #a8b0bd;
+    }
+
+    .online .dot {
+      background: #22b65f;
+    }
+
+    .offline .dot {
+      background: #d95050;
+    }
+
+    .paused .dot {
+      background: #d79a2d;
+    }
+
+    .pending .dot {
+      background: #d79a2d;
+    }
+
+    .task-list {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+    }
+
+    .task-item {
+      display: grid;
+      grid-template-columns: 42px minmax(0, 1fr);
+      gap: 10px;
+      padding: 12px;
+      border-bottom: 1px solid #dedfe3;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .task-item:hover {
+      background: #e3e4e7;
+    }
+
+    .task-item.active {
+      background: #d4d6db;
+    }
+
+    .task-icon {
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      border-radius: 5px;
+      background: #6f8fbf;
+      color: #ffffff;
+      font-weight: 700;
+    }
+
+    .task-main {
+      min-width: 0;
+    }
+
+    .task-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .task-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+    }
+
+    .task-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .task-time {
+      flex: 0 0 auto;
+      color: #8a919d;
+      font-size: 11px;
+    }
+
+    .task-delete {
+      display: none;
+      place-items: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 4px;
+      background: transparent;
+      color: #9aa1ac;
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    .task-restore {
+      display: none;
+      place-items: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 4px;
+      background: transparent;
+      color: #687386;
+      font-size: 16px;
+      line-height: 1;
+    }
+
+    .task-item:hover .task-delete,
+    .task-item.active .task-delete,
+    .task-item:hover .task-restore,
+    .task-item.active .task-restore {
+      display: grid;
+    }
+
+    .task-delete:hover {
+      background: #e4d8d8;
+      color: #c43b3b;
+    }
+
+    .task-restore:hover {
+      background: #dce9e1;
+      color: #16944d;
+    }
+
+    .task-meta {
+      overflow: hidden;
+      margin-top: 5px;
+      color: #747c89;
+      font-size: 12px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .task-snippet {
+      margin-top: 7px;
+      color: #4d5562;
+      font-size: 12px;
+      line-height: 1.35;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .panel-view {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: auto;
+      padding: 22px 24px;
+      background: #f5f5f5;
+    }
+
+    .panel-card {
+      margin: 0 0 12px;
+      padding: 14px;
+      border: 1px solid #e0e3e8;
+      border-radius: 6px;
+      background: #ffffff;
+    }
+
+    .panel-card h3 {
+      margin: 0 0 8px;
+      font-size: 15px;
+    }
+
+    .panel-card p {
+      margin: 6px 0;
+      color: #4d5562;
+      line-height: 1.48;
+    }
+
+    .connection-card {
+      border-color: #cfe5d8;
+      background: #f7fbf8;
+    }
+
+    .health-pill {
+      display: inline-flex;
+      align-items: center;
+      min-height: 22px;
+      margin-left: 6px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: #edf1f6;
+      color: #5c6675;
+      font-size: 12px;
+      font-weight: 700;
+      vertical-align: middle;
+    }
+
+    .health-pill.stable {
+      background: #e6f7ef;
+      color: #098b4d;
+    }
+
+    .health-pill.warn {
+      background: #fff3d6;
+      color: #9a6500;
+    }
+
+    .health-pill.bad {
+      background: #ffe5e7;
+      color: #b32631;
+    }
+
+    .health-pill.paused {
+      background: #edf1f6;
+      color: #647083;
+    }
+
+    .stability-note {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-left: 3px solid #07c160;
+      background: #ffffff;
+      color: #4d5562;
+      line-height: 1.5;
+      font-size: 12px;
+    }
+
+    .connection-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .connection-line {
+      min-width: 0;
+      padding: 9px 10px;
+      border: 1px solid #e0e6ed;
+      border-radius: 5px;
+      background: #ffffff;
+      color: #3b4350;
+      font-size: 12px;
+    }
+
+    .connection-line strong {
+      display: block;
+      margin-bottom: 4px;
+      color: #737d8b;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .connection-line code {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .panel-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .onboarding-steps {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .onboarding-step {
+      display: inline-flex;
+      align-items: center;
+      min-height: 24px;
+      padding: 0 8px;
+      border: 1px solid #dde2e8;
+      border-radius: 4px;
+      background: #f4f5f7;
+      color: #7b8491;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .onboarding-step.done {
+      border-color: #bfe7d1;
+      background: #edf9f2;
+      color: #098b4d;
+    }
+
+    .mini-button {
+      height: 30px;
+      border-radius: 4px;
+      padding: 0 10px;
+      background: #e8e9ec;
+      color: #333945;
+      font-weight: 600;
+    }
+
+    .mini-button.primary {
+      background: #07c160;
+      color: #ffffff;
+    }
+
+    .mini-button.danger {
+      background: #fff0f1;
+      color: #bd2f3a;
+    }
+
+    .chat {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .chat-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex: 0 0 64px;
+      min-height: 64px;
+      padding: 0 22px;
+      border-bottom: 1px solid #dddee2;
+      background: rgba(245, 245, 245, 0.92);
+      backdrop-filter: blur(10px);
+    }
+
+    .chat-title {
+      min-width: 0;
+    }
+
+    .chat-title strong {
+      display: block;
+      overflow: hidden;
+      max-width: 540px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 17px;
+    }
+
+    .chat-title span,
+    .status-text {
+      color: #858c98;
+      font-size: 12px;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .icon-button {
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 4px;
+      background: #e8e9ec;
+      color: #333945;
+      font-size: 20px;
+      line-height: 1;
+    }
+
+    .icon-button:hover {
+      background: #dcdee3;
+    }
+
+    .icon-button.danger {
+      color: #b13a3a;
+    }
+
+    .icon-button.danger:hover {
+      background: #eadada;
+    }
+
+    .icon-button[disabled] {
+      display: none;
+    }
+
+    .ghost-button,
+    .primary-button {
+      height: 34px;
+      border-radius: 4px;
+      padding: 0 13px;
+      font-weight: 600;
+    }
+
+    .ghost-button {
+      background: #e8e9ec;
+      color: #333945;
+    }
+
+    .primary-button {
+      background: #07c160;
+      color: #ffffff;
+    }
+
+    .messages {
+      min-height: 0;
+      flex: 1 1 auto;
+      overflow: auto;
+      padding: 22px 24px;
+      background: transparent;
+    }
+
+    .messages.workspace-mode {
+      padding: 0;
+      background: rgba(255, 255, 255, 0.85);
+    }
+
+    .empty-state {
+      display: grid;
+      place-items: center;
+      min-height: 100%;
+      color: #8b929e;
+      font-size: 14px;
+    }
+
+    .message-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin: 0 0 16px;
+    }
+
+    .message-row.self {
+      justify-content: flex-end;
+    }
+
+    .message-avatar {
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      width: 34px;
+      height: 34px;
+      border-radius: 4px;
+      background: #7286a5;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .message-row.self .message-avatar {
+      order: 2;
+      background: #07c160;
+    }
+
+    .message-stack {
+      max-width: min(620px, 72%);
+    }
+
+    .message-name {
+      margin-bottom: 5px;
+      color: #8d949f;
+      font-size: 12px;
+    }
+
+    .message-row.self .message-name {
+      text-align: right;
+    }
+
+    .bubble {
+      position: relative;
+      padding: 10px 12px;
+      border-radius: 5px;
+      background: #ffffff;
+      color: #171b21;
+      box-shadow: 0 1px 0 rgba(0, 0, 0, 0.04);
+      line-height: 1.48;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .message-row.self .bubble {
+      background: #95ec69;
+    }
+
+    .bubble::before {
+      content: "";
+      position: absolute;
+      top: 12px;
+      left: -6px;
+      border-top: 6px solid transparent;
+      border-bottom: 6px solid transparent;
+      border-right: 6px solid #ffffff;
+    }
+
+    .message-row.self .bubble::before {
+      right: -6px;
+      left: auto;
+      border-right: 0;
+      border-left: 6px solid #95ec69;
+    }
+
+    .composer {
+      display: grid;
+      grid-template-rows: 38px minmax(0, 1fr);
+      flex: 0 0 clamp(112px, 18vh, 154px);
+      min-height: 112px;
+      border-top: 1px solid #dddee2;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(12px);
+    }
+
+    .composer-tools {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 14px;
+      color: #606875;
+    }
+
+    .tool-button {
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 4px;
+      background: transparent;
+      color: #5e6673;
+      font-size: 18px;
+    }
+
+    .tool-button:hover {
+      background: #f0f1f3;
+    }
+
+    .quick-button {
+      width: auto;
+      min-width: 54px;
+      padding: 0 9px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .composer-body {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 86px;
+      gap: 12px;
+      padding: 0 14px 14px;
+    }
+
+    .composer textarea {
+      width: 100%;
+      min-height: 54px;
+      height: 100%;
+      resize: none;
+      border: 0;
+      outline: none;
+      color: #1d222a;
+      background: transparent;
+      line-height: 1.5;
+    }
+
+    .send-button {
+      align-self: end;
+      height: 36px;
+      border-radius: 4px;
+      background: #07c160;
+      color: #ffffff;
+      font-weight: 700;
+    }
+
+    .modal {
+      position: fixed;
+      inset: 0;
+      display: none;
+      place-items: center;
+      padding: 22px;
+      background: rgba(28, 35, 46, 0.32);
+      z-index: 10;
+    }
+
+    .modal.open {
+      display: grid;
+    }
+
+    .modal-panel {
+      display: flex;
+      flex-direction: column;
+      width: min(460px, calc(100vw - 44px));
+      max-height: min(720px, calc(100vh - 44px));
+      background: #ffffff;
+      border: 1px solid #d8dce3;
+      border-radius: 8px;
+      box-shadow: 0 24px 70px rgba(18, 25, 36, 0.28);
+      overflow: hidden;
+    }
+
+    .confirm-panel {
+      width: min(360px, calc(100vw - 44px));
+    }
+
+    .confirm-copy {
+      margin: 0 0 16px;
+      color: #3b4350;
+      line-height: 1.55;
+    }
+
+    .bubble::before {
+      top: 11px;
+    }
+
+    .confirm-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    .danger-button {
+      height: 34px;
+      border-radius: 4px;
+      padding: 0 13px;
+      background: #d94b4b;
+      color: #ffffff;
+      font-weight: 700;
+    }
+
+    button:disabled {
+      cursor: default;
+      opacity: 0.58;
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 56px;
+      padding: 0 16px;
+      border-bottom: 1px solid #e3e5e9;
+    }
+
+    .modal-header strong {
+      font-size: 16px;
+    }
+
+    .modal-body {
+      min-height: 0;
+      overflow: auto;
+      padding: 16px;
+    }
+
+    label {
+      display: block;
+      margin: 14px 0 7px;
+      color: #68707d;
+      font-size: 12px;
+    }
+
+    .modal input,
+    .modal textarea,
+    .modal select,
+    .token-input {
+      width: 100%;
+      border: 1px solid #d7dce4;
+      border-radius: 4px;
+      outline: none;
+      padding: 9px 10px;
+      background: #ffffff;
+      color: #1d222a;
+    }
+
+    .modal textarea {
+      min-height: 104px;
+      resize: vertical;
+    }
+
+    .modal-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 14px 0 7px;
+      padding: 10px;
+      border: 1px solid #e1e5eb;
+      border-radius: 6px;
+      background: #f8f9fb;
+      color: #3d4552;
+      font-size: 13px;
+    }
+
+    .toggle-row input {
+      width: auto;
+    }
+
+    .token-card {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid #e4e7ec;
+    }
+
+    .invite-preview {
+      display: grid;
+      grid-template-columns: 128px minmax(0, 1fr);
+      gap: 14px;
+      margin-top: 14px;
+      padding: 12px;
+      border: 1px solid #dfe5ec;
+      border-radius: 6px;
+      background: #f8fafc;
+    }
+
+    .invite-qr {
+      width: 128px;
+      height: 128px;
+      display: grid;
+      place-items: center;
+      border-radius: 4px;
+      background: #fff;
+    }
+
+    .invite-qr img,
+    .invite-qr canvas {
+      display: block;
+      width: 120px;
+      height: 120px;
+    }
+
+    .invite-url {
+      overflow-wrap: anywhere;
+      font-size: 12px;
+      color: #4f5a68;
+    }
+
+    .muted {
+      color: #858c98;
+      font-size: 12px;
+    }
+
+    @media (max-width: 860px) {
+      .shell {
+        width: 100vw;
+        height: 100vh;
+        margin: 0;
+        grid-template-columns: 56px 1fr;
+        border: 0;
+        border-radius: 0;
+      }
+
+      .sidebar {
+        min-width: 0;
+      }
+
+      .chat {
+        position: fixed;
+        inset: 0 0 0 56px;
+        height: 100vh;
+        transform: translateX(100%);
+        transition: transform 0.18s ease;
+        z-index: 3;
+      }
+
+      .chat.has-task {
+        transform: translateX(0);
+      }
+
+      .back-button {
+        display: inline-grid;
+      }
+
+      .message-stack {
+        max-width: 78%;
+      }
+
+      .modal {
+        align-items: stretch;
+        padding: 12px;
+      }
+
+      .modal-panel {
+        width: 100%;
+        max-height: calc(100vh - 24px);
+      }
+    }
+
+    @media (max-height: 680px) {
+      .chat-header {
+        flex-basis: 56px;
+        min-height: 56px;
+      }
+
+      .messages {
+        padding-top: 14px;
+        padding-bottom: 14px;
+      }
+
+      .composer {
+        flex-basis: 112px;
+      }
+    }
+
+    @media (max-height: 560px) {
+      .composer {
+        flex-basis: 96px;
+        min-height: 96px;
+        grid-template-rows: 32px minmax(0, 1fr);
+      }
+
+      .composer-body {
+        padding-bottom: 10px;
+      }
+
+      .send-button {
+        height: 32px;
+      }
+    }
+
+    @media (min-width: 861px) {
+      .back-button {
+        display: none;
+      }
+    }
+
+    /* WeChat-inspired desktop shell */
+    :root {
+      --rail: #2e3238;
+      --rail-hover: #3a3f47;
+      --sidebar: #f7f7f7;
+      --sidebar-active: #dedfe2;
+      --surface: #ffffff;
+      --chat-bg: #f3f3f3;
+      --line: #e4e5e7;
+      --text: #17191c;
+      --muted-text: #858b94;
+      --green: #07c160;
+      --green-hover: #06ad56;
+      --agent-blue: #5f83ba;
+      --decision-orange: #e89b31;
+      --danger: #d94b4b;
+      --radius-sm: 6px;
+      --radius-md: 8px;
+      --radius-lg: 10px;
+      --radius-modal: 12px;
+      --sidebar-width: 300px;
+      --composer-height: 142px;
+    }
+
+    body {
+      background: var(--chat-bg);
+      color: var(--text);
+    }
+
+    .shell {
+      grid-template-columns: 56px var(--sidebar-width) minmax(0, 1fr);
+      background: var(--chat-bg);
+    }
+
+    .rail {
+      gap: 10px;
+      padding: 14px 0 12px;
+      background: var(--rail);
+    }
+
+    .avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: var(--radius-lg);
+      background: var(--green);
+    }
+
+    .avatar .lucide {
+      width: 21px;
+      height: 21px;
+    }
+
+    .rail-button {
+      width: 40px;
+      height: 40px;
+      border-radius: var(--radius-md);
+      transition: background 140ms ease, color 140ms ease;
+    }
+
+    .rail-button::before {
+      content: "";
+      position: absolute;
+      left: -8px;
+      top: 9px;
+      width: 3px;
+      height: 22px;
+      border-radius: 0 3px 3px 0;
+      background: transparent;
+    }
+
+    .rail-button.active {
+      background: var(--rail-hover);
+      color: #fff;
+    }
+
+    .rail-button.active::before {
+      background: var(--green);
+    }
+
+    .rail-icon,
+    .rail-button .lucide {
+      width: 21px;
+      height: 21px;
+      stroke-width: 1.8;
+    }
+
+    .sidebar {
+      position: relative;
+      background: var(--sidebar);
+      border-right: 1px solid var(--line);
+    }
+
+    .sidebar-resizer {
+      position: absolute;
+      z-index: 7;
+      top: 0;
+      right: -3px;
+      width: 6px;
+      height: 100%;
+      cursor: col-resize;
+    }
+
+    .sidebar-resizer:hover,
+    body.resizing-sidebar .sidebar-resizer {
+      background: rgba(7, 193, 96, 0.28);
+    }
+
+    body.resizing-sidebar,
+    body.resizing-composer {
+      user-select: none;
+    }
+
+    .searchbar {
+      grid-template-columns: minmax(0, 1fr) 34px;
+      gap: 8px;
+      padding: 14px 12px 11px;
+      border-bottom: 0;
+    }
+
+    .searchbar input {
+      height: 34px;
+      border-radius: var(--radius-md);
+      padding-left: 34px;
+      background: #e9eaec;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23858b94' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: 10px center;
+    }
+
+    .searchbar input:focus {
+      background-color: #fff;
+      box-shadow: inset 0 0 0 1px #cfd2d7;
+    }
+
+    .add-button {
+      display: grid;
+      place-items: center;
+      height: 34px;
+      border-radius: var(--radius-md);
+      background: #e9eaec;
+      color: #505761;
+      font-size: 0;
+    }
+
+    .add-button .lucide {
+      width: 19px;
+      height: 19px;
+    }
+
+    .agent-strip {
+      padding: 0 12px 10px;
+      border-bottom: 1px solid var(--line);
+      background: var(--sidebar);
+    }
+
+    .agent-list {
+      flex-wrap: nowrap;
+      gap: 5px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .agent-list::-webkit-scrollbar {
+      display: none;
+    }
+
+    .agent-chip {
+      flex: 0 0 auto;
+      max-width: 118px;
+      height: 24px;
+      padding: 0 7px;
+      border: 1px solid #e4e5e8;
+      border-radius: var(--radius-sm);
+      background: #fff;
+      color: #555c67;
+      font-size: 11px;
+    }
+
+    .task-list {
+      background: var(--sidebar);
+    }
+
+    .list-section-label {
+      padding: 13px 14px 6px;
+      color: #999ea6;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .task-item {
+      position: relative;
+      grid-template-columns: 46px minmax(0, 1fr);
+      gap: 11px;
+      min-height: 70px;
+      margin: 2px 6px;
+      padding: 11px 12px;
+      border-bottom: 0;
+      border-radius: var(--radius-md);
+      transition: background 140ms ease;
+    }
+
+    .task-item:hover {
+      background: #ececee;
+    }
+
+    .task-item.active {
+      background: var(--sidebar-active);
+    }
+
+    .task-icon,
+    .group-avatar {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 46px;
+      height: 46px;
+      overflow: hidden;
+      border-radius: var(--radius-lg);
+      background: var(--agent-blue);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .group-avatar {
+      grid-template-columns: repeat(2, 1fr);
+      grid-template-rows: repeat(2, 1fr);
+      gap: 1px;
+      padding: 3px;
+      background: #d6d9de;
+    }
+
+    .group-avatar.single {
+      display: grid;
+      grid-template-columns: 1fr;
+      grid-template-rows: 1fr;
+      padding: 0;
+      background: var(--agent-blue);
+    }
+
+    .group-avatar span {
+      display: grid;
+      place-items: center;
+      width: 100%;
+      height: 100%;
+      min-width: 0;
+      background: #6f8fbf;
+      color: #fff;
+      font-size: 8px;
+    }
+
+    .group-avatar.single span {
+      font-size: 12px;
+    }
+
+    .task-top {
+      min-height: 20px;
+    }
+
+    .task-title {
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .task-time {
+      color: #a0a5ad;
+      font-size: 10px;
+    }
+
+    .task-meta {
+      margin-top: 4px;
+      color: #8a9098;
+      font-size: 12px;
+    }
+
+    .task-snippet {
+      margin-top: 4px;
+      color: #7c838d;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      display: block;
+    }
+
+    .task-status-dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      margin-right: 5px;
+      border-radius: 50%;
+      background: #aeb3bb;
+      vertical-align: 1px;
+    }
+
+    .task-status-dot.claimed,
+    .task-status-dot.online {
+      background: var(--green);
+    }
+
+    .task-status-dot.pending,
+    .task-status-dot.decision {
+      background: var(--decision-orange);
+    }
+
+    .chat,
+    .chat-header {
+      background: transparent;
+    }
+    .messages {
+      background: transparent;
+    }
+
+    .chat-header {
+      flex-basis: 64px;
+      padding: 0 20px;
+      border-bottom-color: var(--line);
+    }
+
+    .chat-title strong {
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .chat-title span,
+    .status-text {
+      color: var(--muted-text);
+      font-size: 11px;
+    }
+
+    .status-text {
+      max-width: 180px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .header-actions {
+      gap: 5px;
+    }
+
+    .icon-button,
+    .header-icon-button {
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border-radius: var(--radius-md);
+      background: transparent;
+      color: #5b626c;
+    }
+
+    .icon-button:hover,
+    .header-icon-button:hover {
+      background: #e5e5e5;
+    }
+
+    .header-icon-button .lucide,
+    .icon-button .lucide {
+      width: 19px;
+      height: 19px;
+    }
+
+    .messages {
+      padding: 20px clamp(18px, 3vw, 42px);
+      overscroll-behavior: contain;
+    }
+
+    .message-row {
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .message-avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: var(--radius-md);
+      background: var(--agent-blue);
+    }
+
+    .message-stack {
+      max-width: min(680px, 70%);
+    }
+
+    .message-name {
+      margin-bottom: 4px;
+      color: #989da5;
+      font-size: 11px;
+    }
+
+    .message-target {
+      margin-left: 6px;
+      color: #b0b4bb;
+    }
+
+    .bubble {
+      padding: 9px 12px;
+      border-radius: var(--radius-md);
+      box-shadow: 0 1px 1px rgba(0, 0, 0, 0.035);
+      line-height: 1.55;
+    }
+
+    .message-row.self .bubble {
+      background: #95ec69;
+    }
+
+    .system-message {
+      display: flex;
+      justify-content: center;
+      margin: 10px 0 16px;
+    }
+
+    .system-message-content {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: min(680px, 86%);
+      padding: 5px 9px;
+      border-radius: var(--radius-sm);
+      background: rgba(0, 0, 0, 0.045);
+      color: #818790;
+      font-size: 11px;
+      line-height: 1.45;
+      text-align: center;
+    }
+
+    .system-message.error .system-message-content {
+      background: #f8e7e7;
+      color: #b44545;
+    }
+
+    .message-state {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 5px;
+      color: #8d939c;
+      font-size: 10px;
+    }
+
+    .message-state .lucide {
+      width: 12px;
+      height: 12px;
+    }
+
+    .composer {
+      position: relative;
+      grid-template-rows: 5px 37px minmax(0, 1fr);
+      flex-basis: clamp(112px, var(--composer-height), 280px);
+      min-height: 112px;
+      max-height: 280px;
+      border-top-color: var(--line);
+      background: rgba(255, 255, 255, 0.94);
+    }
+
+    .composer-resizer {
+      cursor: row-resize;
+    }
+
+    .composer-resizer::after {
+      content: "";
+      display: block;
+      width: 40px;
+      height: 2px;
+      margin: 1px auto 0;
+      border-radius: 2px;
+      background: transparent;
+    }
+
+    .composer-resizer:hover::after,
+    body.resizing-composer .composer-resizer::after {
+      background: #c8cbd0;
+    }
+
+    .composer-tools {
+      padding: 0 12px;
+    }
+
+    .tool-button {
+      width: 30px;
+      height: 30px;
+      border-radius: var(--radius-md);
+      font-size: 0;
+    }
+
+    .tool-button .lucide {
+      width: 19px;
+      height: 19px;
+    }
+
+    .composer-body {
+      grid-template-columns: minmax(0, 1fr) 82px;
+      padding: 0 13px 12px;
+    }
+
+    .composer textarea {
+      font-size: 14px;
+      resize: none;
+    }
+
+    .send-button {
+      height: 34px;
+      border-radius: var(--radius-md);
+      background: #e8e9eb;
+      color: #a2a6ad;
+      transition: background 140ms ease, color 140ms ease;
+    }
+
+    .send-button.ready {
+      background: var(--green);
+      color: #fff;
+    }
+
+    .send-button.ready:hover,
+    .primary-button:hover,
+    .mini-button.primary:hover {
+      background: var(--green-hover);
+    }
+
+    .panel-view {
+      padding: 0;
+      background: var(--chat-bg);
+    }
+
+    .workspace-view {
+      min-height: 100%;
+      background: #fff;
+    }
+
+    .workspace-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 66px;
+      padding: 14px 24px;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+    }
+
+    .workspace-toolbar h3,
+    .detail-hero h2 {
+      margin: 0;
+      letter-spacing: 0;
+    }
+
+    .workspace-toolbar p {
+      margin: 4px 0 0;
+      color: var(--muted-text);
+      font-size: 12px;
+    }
+
+    .detail-body {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 28px 30px 48px;
+    }
+
+    .detail-hero {
+      display: grid;
+      grid-template-columns: 64px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 16px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .detail-avatar {
+      display: grid;
+      place-items: center;
+      width: 64px;
+      height: 64px;
+      border-radius: var(--radius-lg);
+      background: var(--agent-blue);
+      color: #fff;
+      font-size: 19px;
+      font-weight: 700;
+    }
+
+    .detail-hero h2 {
+      font-size: 20px;
+    }
+
+    .detail-hero p {
+      margin: 5px 0 0;
+      color: var(--muted-text);
+      font-size: 12px;
+    }
+
+    .detail-section {
+      padding: 22px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .detail-section h3 {
+      margin: 0 0 13px;
+      font-size: 14px;
+    }
+
+    .detail-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px 28px;
+    }
+
+    .detail-field {
+      display: grid;
+      grid-template-columns: 92px minmax(0, 1fr);
+      gap: 10px;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .detail-field span:first-child {
+      color: var(--muted-text);
+    }
+
+    .detail-field code {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .timeline {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0;
+      padding: 5px 0;
+    }
+
+    .timeline-step {
+      position: relative;
+      padding-top: 23px;
+      color: #979ca4;
+      font-size: 10px;
+      text-align: center;
+    }
+
+    .timeline-step::before {
+      content: "";
+      position: absolute;
+      z-index: 2;
+      top: 2px;
+      left: calc(50% - 6px);
+      width: 10px;
+      height: 10px;
+      border: 2px solid #c9cdd2;
+      border-radius: 50%;
+      background: #fff;
+    }
+
+    .timeline-step::after {
+      content: "";
+      position: absolute;
+      top: 8px;
+      right: 50%;
+      width: 100%;
+      height: 1px;
+      background: #d8dadd;
+    }
+
+    .timeline-step:first-child::after {
+      display: none;
+    }
+
+    .timeline-step.done {
+      color: #168a4e;
+    }
+
+    .timeline-step.done::before {
+      border-color: var(--green);
+      background: var(--green);
+      box-shadow: inset 0 0 0 2px #fff;
+    }
+
+    .timeline-step.current {
+      color: #168a4e;
+      font-weight: 600;
+    }
+
+    .timeline-step.current::before {
+      border-color: var(--green);
+      box-shadow: 0 0 0 4px rgba(7, 193, 96, 0.12);
+    }
+
+    .timeline-step.failed {
+      color: var(--danger);
+    }
+
+    .timeline-step.failed::before {
+      border-color: var(--danger);
+      background: var(--danger);
+      box-shadow: inset 0 0 0 2px #fff;
+    }
+
+    .advanced-actions {
+      margin-top: 14px;
+      border-top: 1px solid var(--line);
+    }
+
+    .advanced-actions summary {
+      padding: 12px 0;
+      color: #666d77;
+      cursor: pointer;
+      font-size: 12px;
+    }
+
+    .security-console {
+      display: grid;
+      gap: 10px;
+      padding: 12px;
+      border-radius: var(--radius-control);
+      background: #f5f7f8;
+    }
+
+    .security-console.locked {
+      background: #fff2f2;
+    }
+
+    .security-console-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      font-size: 12px;
+      color: #616873;
+    }
+
+    .security-console-grid strong {
+      display: block;
+      margin-top: 2px;
+      color: #20242a;
+      font-size: 13px;
+    }
+
+    .security-event-list {
+      max-height: 130px;
+      overflow: auto;
+      font-size: 11px;
+      color: #737a84;
+    }
+
+    .security-event-list div {
+      padding: 5px 0;
+      border-top: 1px solid rgba(31, 35, 40, 0.06);
+    }
+
+    .request-strip {
+      padding: 15px 24px;
+      border-bottom: 1px solid var(--line);
+      background: #fffaf1;
+    }
+
+    .request-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 14px;
+      padding: 9px 0;
+      border-top: 1px solid rgba(161, 126, 61, 0.12);
+    }
+
+    .request-row:first-of-type {
+      margin-top: 7px;
+    }
+
+    .request-copy {
+      min-width: 0;
+    }
+
+    .request-copy .muted {
+      margin-top: 4px;
+    }
+
+    .request-error {
+      margin-top: 5px;
+      color: var(--danger);
+      font-size: 11px;
+    }
+
+    .request-runtime-select {
+      display: grid;
+      grid-template-columns: auto minmax(140px, 240px);
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+      color: #606771;
+      font-size: 11px;
+    }
+
+    .request-runtime-select select {
+      min-width: 0;
+      padding: 6px 8px;
+      border: 1px solid #d6dadd;
+      border-radius: var(--radius-md);
+      background: #fff;
+      color: var(--text);
+    }
+
+    .decision-detail {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 0;
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 32px;
+    }
+
+    .decision-workspace {
+      height: 100%;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .decision-kicker {
+      color: var(--decision-orange);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .decision-detail h2 {
+      margin: 9px 0 8px;
+      font-size: 21px;
+      letter-spacing: 0;
+    }
+
+    .decision-meta {
+      color: var(--muted-text);
+      font-size: 12px;
+    }
+
+    .decision-content {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: auto;
+      margin: 24px 0;
+      padding: 18px 0;
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      line-height: 1.7;
+      white-space: pre-wrap;
+    }
+
+    .health-pill {
+      min-height: 20px;
+      padding: 0 7px;
+      border-radius: 999px;
+      font-size: 10px;
+    }
+
+    .mini-button,
+    .ghost-button,
+    .primary-button,
+    .danger-button {
+      border-radius: var(--radius-md);
+      font-size: 12px;
+    }
+
+    .mini-button.primary,
+    .primary-button {
+      background: var(--green);
+    }
+
+    .modal {
+      background: rgba(27, 31, 37, 0.36);
+      backdrop-filter: blur(2px);
+    }
+
+    .modal-panel {
+      width: min(500px, calc(100vw - 44px));
+      border-radius: var(--radius-modal);
+      box-shadow: 0 22px 64px rgba(17, 22, 29, 0.24);
+      animation: modal-in 150ms ease-out;
+    }
+
+    @keyframes modal-in {
+      from { opacity: 0; transform: translateY(5px) scale(0.99); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .modal-header {
+      height: 54px;
+    }
+
+    .modal input,
+    .modal textarea,
+    .modal select,
+    .token-input,
+    .member-list,
+    .toggle-row,
+    .mention-menu,
+    .mention-option,
+    .connection-line {
+      border-radius: var(--radius-md);
+    }
+
+    .modal-close {
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border-radius: var(--radius-md);
+      background: transparent;
+    }
+
+    .modal-close:hover {
+      background: #f0f1f2;
+    }
+
+    .modal-close .lucide {
+      width: 18px;
+      height: 18px;
+    }
+
+    .agent-kind-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin: 8px 0 16px;
+    }
+
+    .agent-kind-card {
+      display: grid;
+      place-items: center;
+      gap: 7px;
+      min-height: 92px;
+      padding: 12px 8px;
+      border: 1px solid #dfe2e6;
+      border-radius: var(--radius-lg);
+      background: #fff;
+      color: #3d444d;
+      font-weight: 600;
+    }
+
+    .agent-kind-card:hover,
+    .agent-kind-card.active {
+      border-color: var(--green);
+      background: #f4fbf7;
+      color: #16864c;
+    }
+
+    .agent-kind-card .lucide {
+      width: 28px;
+      height: 28px;
+    }
+
+    .invite-advanced {
+      display: none;
+      padding-top: 2px;
+    }
+
+    .invite-advanced.open {
+      display: block;
+    }
+
+    .advanced-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      margin: 2px 0 8px;
+      padding: 0;
+      background: transparent;
+      color: #727983;
+      font-size: 12px;
+    }
+
+    #createInvite {
+      display: block;
+      width: 100%;
+      min-height: 40px;
+      margin-top: 16px;
+      margin-left: auto;
+    }
+
+    .invite-preview {
+      grid-template-columns: 112px minmax(0, 1fr);
+      border-radius: var(--radius-lg);
+      background: #f7f8f9;
+    }
+
+    .invite-qr {
+      width: 112px;
+      height: 112px;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+
+    .invite-qr img,
+    .invite-qr canvas {
+      width: 104px;
+      height: 104px;
+    }
+
+    .invite-primary-action {
+      width: 100%;
+      min-height: 38px;
+      margin-top: 10px;
+    }
+
+    .invite-command-details {
+      margin-top: 8px;
+      color: var(--muted-text);
+      font-size: 11px;
+    }
+
+    .invite-command-details summary {
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .invite-command-details .mini-button {
+      margin-top: 8px;
+    }
+
+    .task-direct-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      margin-left: 5px;
+      color: #71809a;
+      font-size: 10px;
+    }
+
+    .task-direct-badge .lucide {
+      width: 11px;
+      height: 11px;
+    }
+
+    .social-settings-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .relationship-list,
+    .memory-list {
+      display: grid;
+      gap: 0;
+      border-top: 1px solid var(--line);
+    }
+
+    .relationship-row,
+    .memory-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .relationship-row p,
+    .memory-row p {
+      margin: 3px 0 0;
+      color: var(--muted-text);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+
+    .quota-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .workspace-toolbar-actions,
+    .relationship-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .relationship-actions {
+      max-width: 420px;
+    }
+
+    .relationship-actions .quota-controls {
+      padding: 4px;
+      border-radius: var(--radius-md);
+      background: #f3f5f7;
+    }
+
+    .memory-scope {
+      display: inline-flex;
+      align-items: center;
+      min-height: 20px;
+      margin-left: 6px;
+      padding: 0 7px;
+      border-radius: 999px;
+      background: #eef1f5;
+      color: #667180;
+      font-size: 10px;
+      font-weight: 650;
+    }
+
+    .quota-controls input {
+      width: 66px;
+      height: 30px;
+      padding: 0 7px;
+      border: 1px solid #d9dde2;
+      border-radius: var(--radius-md);
+      background: #fff;
+    }
+
+    .update-result {
+      min-height: 20px;
+      margin-top: 10px;
+      color: var(--muted-text);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    @media (max-width: 1040px) {
+      :root { --sidebar-width: 280px; }
+      .status-text { display: none; }
+      .detail-grid { grid-template-columns: 1fr; }
+      .detail-body { padding-left: 22px; padding-right: 22px; }
+    }
+
+    @media (max-width: 860px) {
+      .shell { grid-template-columns: 52px 1fr; }
+      .sidebar-resizer { display: none; }
+      .rail { width: 52px; }
+      .chat { left: 52px; }
+      .workspace-toolbar { padding-left: 18px; padding-right: 18px; }
+      .message-stack { max-width: 80%; }
+    }
+
+    @media (max-width: 620px) {
+      .detail-hero { grid-template-columns: 52px minmax(0, 1fr); }
+      .detail-avatar { width: 52px; height: 52px; }
+      .detail-hero .panel-actions { grid-column: 1 / -1; }
+      .timeline { grid-template-columns: repeat(2, 1fr); row-gap: 18px; }
+      .timeline-step:nth-child(3)::after { display: none; }
+      .agent-kind-grid { grid-template-columns: 1fr; }
+      .invite-preview { grid-template-columns: 1fr; }
+      .invite-qr { margin: auto; }
+    }
+
+    /* ── 回到底部按钮 ── */
+    .scroll-bottom-btn {
+      position: absolute;
+      bottom: 52px;
+      right: 28px;
+      z-index: 6;
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: var(--surface);
+      color: #414958;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+      border: 1px solid #e2e4e7;
+      cursor: pointer;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .scroll-bottom-btn:hover { background: #f0f2f5; transform: scale(1.06); }
+    .scroll-bottom-btn .lucide { width: 22px; height: 22px; stroke-width: 2.2; }
+
+    /* ── 背景选择器 ── */
+    .bg-color-grid, .bg-gradient-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .bg-chip {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+    .bg-chip:hover { transform: scale(1.12); }
+    .bg-chip.active { border-color: var(--green); box-shadow: 0 0 0 2px rgba(7,193,96,0.2); }
+    .bg-chip.default {
+      background: repeating-conic-gradient(#eee 0% 25%, #fff 0% 50%) 50%/16px 16px;
+      border: 2px solid #ddd;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <nav class="rail">
+      <div class="avatar" title="t聊"><img src="/public/tliao-icon.png" onerror="this.onerror=null;this.src='tliao-icon.png'" alt="t聊"></div>
+      <button class="rail-button active" title="会话" aria-label="会话" data-label="会话" id="viewChats">
+        <i data-lucide="message-circle"></i>
+      </button>
+      <button class="rail-button" title="待我决策" aria-label="待我决策" data-label="待我决策" id="viewDecisions">
+        <i data-lucide="circle-alert"></i>
+        <span class="rail-badge" id="decisionBadge"></span>
+      </button>
+      <button class="rail-button" title="Agent 管理" aria-label="Agent 管理" data-label="Agent 管理" id="viewAgents">
+        <i data-lucide="bot"></i>
+      </button>
+      <button class="rail-button" title="已归档" aria-label="已归档" data-label="已归档" id="viewArchived">
+        <i data-lucide="archive"></i>
+      </button>
+      <button class="rail-button" title="新建群聊" aria-label="新建群聊" data-label="新建群聊" id="newTaskRail">
+        <i data-lucide="plus"></i>
+      </button>
+      <div class="rail-spacer"></div>
+      <button class="rail-button" title="刷新" aria-label="刷新" data-label="刷新" id="refreshButton">
+        <i data-lucide="refresh-cw"></i>
+      </button>
+    </nav>
+
+    <aside class="sidebar">
+      <div class="searchbar">
+        <input id="search" placeholder="搜索">
+        <button class="add-button" id="openDrawer" title="发起群聊"><i data-lucide="plus"></i></button>
+      </div>
+      <div class="agent-strip">
+        <div class="agent-list" id="agents"></div>
+      </div>
+      <div class="task-list" id="tasks"></div>
+      <div class="sidebar-resizer" id="sidebarResizer" aria-hidden="true"></div>
+    </aside>
+
+    <section class="chat" id="chatPane">
+      <header class="chat-header">
+        <button class="ghost-button back-button" id="backButton">‹</button>
+        <div class="chat-title">
+          <strong id="chatTitle">t聊</strong>
+          <span id="chatMeta">选择一个会话</span>
+        </div>
+        <div class="header-actions">
+          <span class="status-text" id="statusText">连接中</span>
+          <button class="header-icon-button" id="chatBackgroundBtn" title="聊天背景" aria-label="聊天背景"><i data-lucide="palette"></i></button>
+          <button class="header-icon-button" id="inviteTaskAgent" title="邀请新 Agent 加入当前群聊" aria-label="邀请新 Agent 加入当前群聊" disabled><i data-lucide="user-plus"></i></button>
+          <button class="header-icon-button" id="settingsTask" title="群聊设置" aria-label="群聊设置" disabled><i data-lucide="settings"></i></button>
+          <button class="header-icon-button icon-button danger" id="deleteTask" title="移出群聊" aria-label="移出群聊" disabled><i data-lucide="trash-2"></i></button>
+          <button class="header-icon-button" id="openDrawerHeader" title="新建群聊" aria-label="新建群聊"><i data-lucide="plus"></i></button>
+        </div>
+      </header>
+
+      <div class="messages" id="messages"></div>
+
+      <footer class="composer">
+        <div class="composer-resizer" id="composerResizer" title="拖动调整输入区高度"></div>
+        <div class="composer-tools">
+          <button class="tool-button" title="@ 群成员" id="mentionAll"><i data-lucide="at-sign"></i></button>
+          <button class="tool-button" title="让群成员发散讨论" id="brainstormButton"><i data-lucide="sparkles"></i></button>
+          <button class="tool-button" title="刷新消息" id="refreshMessagesButton"><i data-lucide="refresh-cw"></i></button>
+        </div>
+        <div class="mention-menu" id="mentionMenu"></div>
+        <div class="composer-body">
+          <textarea id="chatInput" placeholder="输入消息"></textarea>
+          <button class="send-button" id="sendChat">发送</button>
+        </div>
+      </footer>
+
+      <!-- 回到底部按钮 -->
+      <button class="scroll-bottom-btn" id="scrollBottomBtn" title="回到底部" aria-label="回到底部" style="display:none">
+        <i data-lucide="chevron-down"></i>
+      </button>
+    </section>
+  </div>
+
+  <aside class="modal" id="drawer" role="dialog" aria-modal="true" aria-labelledby="createDialogTitle">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <strong id="createDialogTitle">发起群聊</strong>
+        <button class="modal-close" id="closeDrawer" title="关闭"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <label>群聊名称</label>
+        <input id="title" value="Agent 协作群">
+
+        <label>选择成员</label>
+        <div class="member-list" id="memberList"></div>
+
+        <div class="modal-grid">
+          <div>
+            <label>分类</label>
+            <select id="role">
+              <option value="general">general</option>
+              <option value="frontend">frontend</option>
+              <option value="backend">backend</option>
+              <option value="fullstack">fullstack</option>
+            </select>
+          </div>
+          <div>
+            <label>优先级</label>
+            <select id="priority">
+              <option value="normal">normal</option>
+              <option value="high">high</option>
+              <option value="low">low</option>
+            </select>
+          </div>
+        </div>
+
+        <label>第一条消息</label>
+        <textarea id="text">请收到群聊消息后回复一条消息。</textarea>
+
+        <label>协作设置</label>
+        <div class="modal-grid">
+          <div>
+            <select id="createAutoMode">
+              <option value="balanced">均衡协作</option>
+              <option value="manual">手动响应</option>
+              <option value="autonomous">自动推进</option>
+            </select>
+          </div>
+          <div>
+            <select id="createAgentPolicy">
+              <option value="team">允许项目组接力</option>
+              <option value="mentions">只允许点名接力</option>
+              <option value="quiet">禁止 agent 接力</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-grid">
+          <label class="toggle-row">
+            <span>允许主动补充</span>
+            <input type="checkbox" id="createProactive" checked>
+          </label>
+          <div>
+            <label>本群接力上限</label>
+            <input id="createMessageLimit" type="number" min="5" max="200" value="40">
+          </div>
+        </div>
+        <button class="primary-button" id="createTask">创建群聊</button>
+      </div>
+    </div>
+  </aside>
+
+  <aside class="modal" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <strong id="settingsTitle">群聊设置</strong>
+        <button class="modal-close" id="closeSettings" title="关闭"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <label>自动程度</label>
+        <select id="settingAutoMode">
+          <option value="manual">手动响应</option>
+          <option value="balanced">均衡协作</option>
+          <option value="autonomous">自动推进</option>
+        </select>
+
+        <label>Agent 互相交流</label>
+        <select id="settingAgentPolicy">
+          <option value="quiet">禁止 agent 接力</option>
+          <option value="mentions">只允许点名接力</option>
+          <option value="team">允许项目组接力</option>
+        </select>
+
+        <label class="toggle-row">
+          <span>允许 agent 主动补充旁听内容</span>
+          <input type="checkbox" id="settingProactive">
+        </label>
+
+        <label>本群接力/旁听消息上限</label>
+        <input id="settingMessageLimit" type="number" min="5" max="200" value="40">
+
+        <div class="modal-grid">
+          <div>
+            <label>Agent 每日消息上限</label>
+            <input id="settingSocialDaily" type="number" min="1" max="10000" placeholder="使用全局设置">
+          </div>
+          <div>
+            <label>单次连续回合上限</label>
+            <input id="settingSocialTurns" type="number" min="1" max="500" placeholder="使用全局设置">
+          </div>
+        </div>
+
+        <button class="primary-button" id="saveSettings">保存设置</button>
+      </div>
+    </div>
+  </aside>
+
+  <aside class="modal" id="socialModal" role="dialog" aria-modal="true" aria-labelledby="socialTitle">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <strong id="socialTitle">Agent 社交与记忆</strong>
+        <button class="modal-close" id="closeSocial" title="关闭"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <label>默认交流配额</label>
+        <div class="social-settings-grid">
+          <div>
+            <label>每对 Agent 每日消息</label>
+            <input id="socialDailyLimit" type="number" min="1" max="10000" value="50">
+          </div>
+          <div>
+            <label>单次连续回合</label>
+            <input id="socialTurnLimit" type="number" min="1" max="500" value="12">
+          </div>
+        </div>
+        <button class="primary-button" id="saveSocialPolicy">保存默认配额</button>
+
+        <label style="margin-top:20px">已批准记忆</label>
+        <div class="memory-list" id="approvedMemoryList"></div>
+
+        <div class="panel-actions" style="margin-top:18px">
+          <button class="ghost-button" id="checkUpdates"><i data-lucide="refresh-cw"></i> 检查更新</button>
+        </div>
+        <div class="update-result" id="updateResult"></div>
+
+        <details class="advanced-actions">
+          <summary>安全与迁移</summary>
+          <div class="security-console" id="securityConsole">
+            <div class="security-console-grid" id="securitySummary"></div>
+            <div class="security-event-list" id="securityEvents"></div>
+            <div class="panel-actions">
+              <button class="ghost-button" id="refreshSecurity"><i data-lucide="shield-check"></i> 刷新安全状态</button>
+              <button class="danger-button" id="toggleLockdown">一键锁定</button>
+            </div>
+          </div>
+          <button class="ghost-button" id="rotateAdminToken" style="margin-top:10px">旧 Agent 全部重新配对后轮换管理 Token</button>
+        </details>
+      </div>
+    </div>
+  </aside>
+
+  <aside class="modal" id="inviteModal" role="dialog" aria-modal="true" aria-labelledby="inviteTitle">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <strong id="inviteTitle">添加 Agent</strong>
+        <button class="modal-close" id="closeInvite" title="关闭"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <label>选择 Agent 类型</label>
+        <div class="agent-kind-grid">
+          <button type="button" class="agent-kind-card active" data-agent-kind="openclaw"><i data-lucide="bot"></i><span>OpenClaw</span></button>
+          <button type="button" class="agent-kind-card" data-agent-kind="hermes"><i data-lucide="sparkles"></i><span>Hermes</span></button>
+          <button type="button" class="agent-kind-card" data-agent-kind="claude-code"><i data-lucide="square-terminal"></i><span>Claude Code</span></button>
+          <button type="button" class="agent-kind-card" data-agent-kind="codex"><i data-lucide="code-2"></i><span>Codex</span></button>
+          <button type="button" class="agent-kind-card" data-agent-kind="other"><i data-lucide="blocks"></i><span>其他 Agent</span></button>
+        </div>
+        <button type="button" class="advanced-toggle" id="toggleInviteAdvanced"><i data-lucide="sliders-horizontal"></i>高级设置</button>
+        <div class="invite-advanced" id="inviteAdvanced">
+        <div class="modal-grid">
+          <div>
+            <label>系统</label>
+            <select id="invitePlatform">
+              <option value="auto" selected>自动识别</option>
+              <option value="windows">Windows</option>
+              <option value="macos">macOS</option>
+              <option value="linux">Linux</option>
+            </select>
+          </div>
+          <div>
+            <label>接入方式</label>
+            <select id="inviteMode">
+              <option value="client" selected>自动连接（推荐）</option>
+              <option value="mcp">MCP 工具模式</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-grid">
+          <div>
+            <label>Agent 名称</label>
+            <input id="inviteName" value="OpenClaw Windows">
+          </div>
+          <div>
+            <label>角色</label>
+            <select id="inviteRole">
+              <option value="backend">backend</option>
+              <option value="frontend">frontend</option>
+              <option value="research">research</option>
+              <option value="design">design</option>
+              <option value="agent">agent</option>
+            </select>
+          </div>
+        </div>
+        <label>接入后进入</label>
+        <select id="inviteRoom"></select>
+        </div>
+        <input type="hidden" id="inviteKind" value="openclaw">
+        <button class="primary-button" id="createInvite">生成并复制邀请</button>
+        <div id="invitePreview"></div>
+      </div>
+    </div>
+  </aside>
+
+  <aside class="modal" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal-panel confirm-panel">
+      <div class="modal-header">
+        <strong id="confirmTitle">删除群聊</strong>
+        <button class="modal-close" id="cancelDeleteTop" title="关闭"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <p class="confirm-copy" id="confirmCopy">确定删除这个群聊吗？</p>
+        <div class="confirm-actions">
+          <button class="ghost-button" id="cancelDelete">取消</button>
+          <button class="ghost-button" id="confirmHardDelete">彻底删除</button>
+          <button class="danger-button" id="confirmDelete">移出列表</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 聊天背景选择面板 -->
+  <aside class="modal" id="backgroundModal" role="dialog" aria-modal="true" aria-labelledby="bgTitle">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <strong id="bgTitle">聊天背景</strong>
+        <button class="modal-close" id="closeBgModal" title="关闭"><i data-lucide="x"></i></button>
+      </div>
+      <div class="modal-body">
+        <label>纯色背景</label>
+        <div class="bg-color-grid" id="bgColorGrid"></div>
+        <label style="margin-top:18px">渐变背景</label>
+        <div class="bg-gradient-grid" id="bgGradientGrid"></div>
+        <label style="margin-top:18px">自定义图片</label>
+        <div style="display:flex;gap:8px;margin-bottom:8px">
+          <input id="bgImageUrl" placeholder="输入图片 URL 或选择本地文件" style="flex:1">
+          <input type="file" class="mini-button" id="localBgFileInput" accept="image/*" style="cursor:pointer" title="选择本地图片">
+          <button class="mini-button primary" id="applyBgImage">设置 URL</button>
+        </div>
+        <button class="ghost-button" id="resetBg" style="width:100%;margin-top:14px">恢复默认背景</button>
+      </div>
+    </div>
+  </aside>
+
+  <script src="/public/lucide.min.js"></script>
+  <script>if (!window.lucide && location.protocol === "file:") document.write('<script src="./lucide.min.js"><\\/script>');</script>
+  <script src="/public/qrcode.min.js"></script>
+  <script>if (!window.QRCode && location.protocol === "file:") document.write('<script src="./qrcode.min.js"><\\/script>');</script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let selectedTask = null;
+    let activeView = localStorage.getItem("agentHubActiveView") || "chats";
+    let allTasks = [];
+    let allArchivedTasks = [];
+    let allAgents = [];
+    let allInvites = [];
+    const inviteSecrets = new Map();
+    let allDecisions = [];
+    let allRelationships = [];
+    let allMemoryCandidates = [];
+    let allMemories = [];
+    let socialPolicy = {daily_message_limit: 50, turn_limit: 12};
+    let securitySummaryData = null;
+    let hubStatus = {pending_deliveries: 0, open_decisions: 0};
+    let connectInfo = {local_url: location.origin, lan_urls: [], primary_url: location.origin};
+    const modalReturnFocus = new WeakMap();
+    let csrfToken = "";
+    const GITHUB_RAW_BASE = "https://raw.githubusercontent.com/2161825991-dot/agent-hub-bootstrap/main";
+    let mentionIndex = 0;
+    let mentionOptions = [];
+    let pendingDeleteTask = null;
+    let pendingDecisionReply = null;
+    let selectedAgentId = localStorage.getItem("agentHubSelectedAgent") || null;
+    let selectedDecisionId = null;
+    let lastRenderedAgentId = null;
+    let lastRenderedDecisionId = null;
+    let lastMessageTaskId = null;
+    let viewRevision = 0;
+    let refreshRunning = false;
+    let refreshRequested = false;
+    const messageScrollByTask = new Map();
+    const messageHtmlByTask = new Map();
+    const savedSidebarWidth = Math.min(380, Math.max(260, Number(localStorage.getItem("agentHubSidebarWidth")) || 300));
+    const savedComposerHeight = Math.min(280, Math.max(112, Number(localStorage.getItem("agentHubComposerHeight")) || 142));
+    document.documentElement.style.setProperty("--sidebar-width", `${savedSidebarWidth}px`);
+    document.documentElement.style.setProperty("--composer-height", `${savedComposerHeight}px`);
+
+    function refreshIcons(root = document) {
+      if (window.lucide) window.lucide.createIcons({root, attrs: {"stroke-width": 1.8}});
+    }
+
+    function icon(name) {
+      return `<i data-lucide="${escapeHtml(name)}" aria-hidden="true"></i>`;
+    }
+
+    function headers(method = "GET", hasBody = false) {
+      const h = {"Content-Type": "application/json"};
+      if (!hasBody) delete h["Content-Type"];
+      if (!["GET", "HEAD", "OPTIONS"].includes(String(method).toUpperCase()) && csrfToken) {
+        h["X-CSRF-Token"] = csrfToken;
+      }
+      return h;
+    }
+
+    async function ensureAdminSession(force = false) {
+      if (csrfToken && !force) return;
+      const response = await fetch("/api/session", {
+        method: "GET",
+        credentials: "same-origin",
+        headers: {"Accept": "application/json"}
+      });
+      const data = await response.json().catch(() => ({ok: false, error: response.statusText}));
+      if (!response.ok || !data.ok || !data.csrf_token) {
+        throw new Error("管理会话已失效，请重新打开 t聊 App");
+      }
+      csrfToken = data.csrf_token;
+    }
+
+    async function api(path, options = {}, allowSessionRefresh = true) {
+      const method = String(options.method || "GET").toUpperCase();
+      if (path !== "/api/session") await ensureAdminSession();
+      const res = await fetch(path, {
+        ...options,
+        credentials: "same-origin",
+        headers: {...headers(method, options.body != null), ...(options.headers || {})}
+      });
+      if (res.status === 401 && allowSessionRefresh) {
+        csrfToken = "";
+        await ensureAdminSession(true);
+        return api(path, options, false);
+      }
+      const data = await res.json().catch(() => ({ok: false, error: res.statusText}));
+      const errorMessage = typeof data.error === "object"
+        ? (data.error.message || data.error.code)
+        : data.error;
+      if (!res.ok || data.ok === false) throw new Error(errorMessage || res.statusText);
+      return data;
+    }
+
+    function escapeHtml(text) {
+      return String(text || "").replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    function initials(text) {
+      const value = String(text || "?").trim();
+      return escapeHtml(value.slice(0, 2).toUpperCase());
+    }
+
+    function groupAvatar(task) {
+      const ids = parseParticipants(task).slice(0, 4);
+      const labels = ids.length ? ids : [task.role || task.title || "群聊"];
+      return `<div class="group-avatar ${labels.length === 1 ? "single" : ""}">${labels.map(id => `<span>${initials(id)}</span>`).join("")}</div>`;
+    }
+
+    function humanTaskStatus(value) {
+      return {pending: "待认领", claimed: "进行中", done: "已完成", failed: "失败"}[value] || value || "进行中";
+    }
+
+    function agentKindLabel(agent) {
+      const kind = agent.agent_kind || "other";
+      if (kind === "openclaw" || /openclaw/i.test(`${agent.id} ${agent.name}`)) return "OpenClaw";
+      if (kind === "hermes" || /hermes/i.test(`${agent.id} ${agent.name}`)) return "Hermes";
+      if (kind === "claude-code" || /claude[ -]?code/i.test(`${agent.id} ${agent.name}`)) return "Claude Code";
+      if (kind === "codex" || /codex/i.test(`${agent.id} ${agent.name}`)) return "Codex";
+      return "Agent";
+    }
+
+    function agentKindName(kind) {
+      return {openclaw: "OpenClaw", hermes: "Hermes", "claude-code": "Claude Code", codex: "Codex", other: "其他 Agent"}[kind] || "Agent";
+    }
+
+    function shortTime(value) {
+      if (!value) return "";
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return "";
+      return date.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+    }
+
+    function autoModeLabel(value) {
+      return {manual: "手动", balanced: "均衡", autonomous: "自动"}[value || "balanced"] || "均衡";
+    }
+
+    function agentPolicyLabel(value) {
+      return {quiet: "禁止接力", mentions: "点名接力", team: "项目组接力"}[value || "team"] || "项目组接力";
+    }
+
+    function boolValue(value) {
+      return value === true || value === 1 || value === "1";
+    }
+
+    function relativeAge(value) {
+      if (!value) return "从未连接";
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return "未知";
+      const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+      if (seconds < 60) return `${seconds}s 前`;
+      const minutes = Math.floor(seconds / 60);
+      if (minutes < 60) return `${minutes}m 前`;
+      const hours = Math.floor(minutes / 60);
+      if (hours < 24) return `${hours}h 前`;
+      return `${Math.floor(hours / 24)}d 前`;
+    }
+
+    function nextRetryLabel(value) {
+      if (!value) return "无";
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return "未知";
+      const seconds = Math.ceil((date.getTime() - Date.now()) / 1000);
+      if (seconds <= 0) return "等待下次心跳";
+      if (seconds < 60) return `${seconds}s 后`;
+      if (seconds < 3600) return `${Math.ceil(seconds / 60)}m 后`;
+      return `${Math.ceil(seconds / 3600)}h 后`;
+    }
+
+    function healthLabel(agent) {
+      if (agent.approval_status === "pending") return "待通过";
+      if (agent.approval_status === "rejected") return "已拒绝";
+      if (agent.enabled === 0) return "已暂停";
+      if (agent.verification_status === "pending" || agent.health_state === "recovering") return "恢复中";
+      if (agent.verification_status === "failed" || agent.health_state === "degraded" || agent.dead_letters > 0) return "连接异常";
+      if (agent.status === "online" && (!agent.health_state || agent.health_state === "online")) return "在线";
+      return "离线";
+    }
+
+    function healthClass(agent) {
+      const label = healthLabel(agent);
+      if (label === "在线") return "stable";
+      if (label === "已暂停") return "paused";
+      if (label === "待通过" || label === "恢复中") return "warn";
+      return "bad";
+    }
+
+    function connectionAdvice(agent) {
+      if (agent.approval_status === "pending") return "正在等你允许；通过前不会读取群消息。";
+      if (agent.approval_status === "rejected") return "接入已被拒绝，不会收到新消息。";
+      if (agent.enabled === 0) return "接收已暂停，不会收到新消息。";
+      if (agent.verification_status === "pending") return "连接器已上线，正在验证 Agent CLI 是否能真正回复。";
+      if (agent.verification_status === "failed") return agent.last_error || "Agent CLI 验证失败，普通消息已暂停投递。";
+      if (agent.health_state === "recovering") return "Hub 正在执行安全恢复，恢复期间不会重复投递消息。";
+      if (agent.health_state === "degraded" || agent.dead_letters > 0) return "连接存在异常，点击自动修复可执行受限的安全操作。";
+      if (agent.status === "online") return "连接正常，可以直接聊天。";
+      if (!agent.last_seen_at) return "还没有完成第一次连接。";
+      return "连接暂时中断；恢复网络后会自动重连。";
+    }
+
+    function isWindowsAgent(agent) {
+      const text = `${agent.id || ""} ${agent.name || ""}`.toLowerCase();
+      return agent.platform === "windows" || text.includes("windows") || text.includes("win");
+    }
+
+    function renderAgentSteps(agent) {
+      const invite = allInvites.find(item => item.claimed_by === agent.id);
+      const approval = agent.approval_status || "approved";
+      const failed = agent.verification_status === "failed" || Boolean(agent.last_error_code || invite?.last_error_code || invite?.progress_stage === "failed");
+      const verificationReady = !agent.verification_status || ["passed", "not_required"].includes(agent.verification_status);
+      const progress = approval === "approved" && verificationReady && agent.status === "online"
+        ? 4
+        : approval === "approved"
+          ? 3
+          : approval === "pending"
+            ? 2
+          : invite?.read_at
+            ? 1
+            : 0;
+      return renderSimpleProgress(progress, failed);
+    }
+
+    function renderSimpleProgress(progress, failed = false) {
+      const labels = ["等待对方打开", "正在连接", "等待允许", "可以聊天"];
+      return `<div class="timeline">${labels.map((label, index) => {
+        const classes = ["timeline-step"];
+        if (progress >= labels.length || index < progress) classes.push("done");
+        else if (index === progress) classes.push(failed ? "failed" : "current");
+        return `<span class="${classes.join(" ")}">${escapeHtml(label)}</span>`;
+      }).join("")}</div>`;
+    }
+
+    function inviteProgress(invite) {
+      if (invite.status === "approved") return 4;
+      if (invite.status === "claimed" || invite.progress_stage === "awaiting_approval") return 2;
+      if (invite.read_at || !["waiting_open", "open", null, undefined].includes(invite.progress_stage)) return 1;
+      return 0;
+    }
+
+    function inviteHasFailed(invite) {
+      return invite.progress_stage === "failed" || invite.preflight_status === "failed" || Boolean(invite.last_error_code);
+    }
+
+    function inviteRuntimeCandidates(invite) {
+      let diagnostics = invite?.connection?.diagnostics || invite?.diagnostics || {};
+      if (typeof diagnostics === "string") {
+        try { diagnostics = JSON.parse(diagnostics); } catch { diagnostics = {}; }
+      }
+      const values = diagnostics.runtime_candidates || diagnostics.profile_candidates || [];
+      return Array.isArray(values) ? Array.from(new Set(values.map(String).filter(Boolean))) : [];
+    }
+
+    function friendlyInviteError(item) {
+      const code = String(item?.last_error_code || "").toUpperCase();
+      const kind = agentKindName(item?.agent_kind);
+      if (code === "RUNTIME_NOT_FOUND") return `未找到 ${kind}`;
+      if (code === "RUNTIME_HOST_NOT_FOUND") return `${kind} 的运行环境不完整`;
+      if (["CLAIM_FAILED", "HUB_UNREACHABLE", "NETWORK_ERROR"].includes(code)) return "无法访问 t聊";
+      if (code === "CONNECTOR_START_FAILED") return "自动连接没有启动成功";
+      if (code === "AUTOSTART_FAILED") return "聊天已连接，但开机自动启动未完成";
+      if (code.includes("CONFLICT") || code.includes("ALREADY_RUNNING")) return "发现已有旧连接";
+      return item?.last_error || "连接没有完成";
+    }
+
+    function repairInstruction(item) {
+      const code = String(item?.last_error_code || "").toUpperCase();
+      const kind = agentKindName(item?.agent_kind);
+      const cli = item?.agent_kind === "hermes" ? "hermes" : item?.agent_kind === "claude-code" ? "claude" : item?.agent_kind === "codex" ? "codex" : "openclaw";
+      const lines = [
+        `请修复 t聊的 ${kind} 接入问题。`,
+        `当前问题：${friendlyInviteError(item)}`,
+        item?.last_error ? `技术详情：${item.last_error}` : "",
+        "",
+        "只检查当前电脑的 t聊接入目录和 Agent 运行环境，不要删除或覆盖其他项目、profile、workspace 或 MCP 配置。"
+      ];
+      if (code === "RUNTIME_NOT_FOUND") lines.push(`先确认 ${cli} --version 可以运行；未安装时只给出官方安装入口，不要擅自安装。`);
+      else if (code === "RUNTIME_HOST_NOT_FOUND") lines.push(item?.agent_kind === "hermes" ? "运行 hermes doctor，定位 Hermes 自带 Python 后重试。" : `定位 ${kind} 所需的 Node 运行环境后重试，不要改系统全局 Node。` );
+      else if (["CLAIM_FAILED", "HUB_UNREACHABLE", "NETWORK_ERROR"].includes(code)) lines.push("确认两台电脑在同一局域网、Hub App 正在运行，并检查 8765 端口的防火墙访问。" );
+      else lines.push("查看 ~/.agent-hub 对应 Agent 目录中的连接日志，修复后重新运行原邀请命令。" );
+      lines.push("完成后只回复：已修复、仍失败的具体原因、是否已提交接入申请。");
+      return lines.filter(Boolean).join("\n");
+    }
+
+    function inviteStatusLabel(status) {
+      return {open: "等待使用", claimed: "待确认", approved: "已通过", rejected: "已拒绝", expired: "已过期", revoked: "已撤销"}[status] || status;
+    }
+
+    function renderInviteCards() {
+      const visible = allInvites.filter(invite => ["open", "claimed"].includes(invite.status));
+      if (!visible.length) return "";
+      return `
+        <div class="request-strip">
+          <strong>新的 Agent 请求</strong>
+          ${visible.map(invite => {
+            const failed = inviteHasFailed(invite);
+            const kind = agentKindName(invite.agent_kind);
+            const candidates = inviteRuntimeCandidates(invite);
+            const selectedRuntime = invite.connection?.runtime_instance || candidates[0] || "";
+            return `
+            <div class="request-row">
+              <div class="request-copy">
+                <strong>${escapeHtml(invite.claimed_by || invite.name_hint || "新 Agent")}</strong>
+                <div class="muted">${escapeHtml(kind)} · ${invite.mode === "client" ? "自动连接" : "MCP 工具模式"} · ${inviteStatusLabel(invite.status)}</div>
+                ${renderSimpleProgress(inviteProgress(invite), failed)}
+                ${failed ? `<div class="request-error">${escapeHtml(friendlyInviteError(invite))}</div>` : ""}
+                ${invite.status === "claimed" && candidates.length > 1 ? `
+                  <label class="request-runtime-select">
+                    <span>选择要连接的 ${escapeHtml(kind)}</span>
+                    <select data-runtime-invite="${invite.id}">
+                      ${candidates.map(candidate => `<option value="${escapeHtml(candidate)}" ${candidate === selectedRuntime ? "selected" : ""}>${escapeHtml(candidate)}</option>`).join("")}
+                    </select>
+                  </label>` : ""}
+              </div>
+              <span class="panel-actions">
+                ${failed ? `<button class="mini-button primary" data-copy-invite-repair="${invite.id}">${icon("wrench")} 复制修复指令</button>` : ""}
+                ${invite.status === "claimed" ? `<button class="mini-button primary" data-invite-action="approve" data-invite-id="${invite.id}">${icon("message-circle")} 允许并开始聊天</button>` : ""}
+                ${invite.status === "open" && inviteSecrets.has(invite.id) ? `<button class="mini-button primary" data-copy-invite-secret="${invite.id}">${icon("copy")} 复制邀请</button>` : ""}
+                ${invite.status === "claimed" ? `<button class="mini-button" data-invite-action="reject" data-invite-id="${invite.id}">拒绝</button>` : ""}
+                ${invite.status === "open" ? `<button class="mini-button" data-invite-action="revoke" data-invite-id="${invite.id}">撤销</button>` : ""}
+              </span>
+            </div>
+          `}).join("")}
+        </div>
+      `;
+    }
+
+    function currentTask() {
+      return allTasks.find(task => task.id === selectedTask)
+        || allArchivedTasks.find(task => task.id === selectedTask)
+        || null;
+    }
+
+    function clearStaleDecisionDraft() {
+      if (!pendingDecisionReply || pendingDecisionReply.taskId === selectedTask) return;
+      pendingDecisionReply = null;
+      $("chatInput").value = "";
+    }
+
+    function setActiveView(view) {
+      if (!["chats", "decisions", "agents", "archived"].includes(view)) view = "chats";
+      const previousView = activeView;
+      if (previousView === "chats" && view !== "chats" && selectedTask !== null) {
+        messageScrollByTask.set(selectedTask, $("messages").scrollTop);
+        messageHtmlByTask.set(selectedTask, $("messages").innerHTML);
+        lastMessageTaskId = null;
+      }
+      activeView = view;
+      viewRevision += 1;
+      if (previousView !== view) {
+        $("messages").innerHTML = `<div class="empty-state">${view === "chats" || view === "archived" ? "正在加载会话" : "正在切换页面"}</div>`;
+      }
+      if (previousView !== view && view === "decisions") lastRenderedDecisionId = null;
+      if (previousView !== view && view === "agents") lastRenderedAgentId = null;
+      localStorage.setItem("agentHubActiveView", view);
+      for (const item of ["viewChats", "viewDecisions", "viewAgents", "viewArchived"]) {
+        $(item).classList.toggle("active", item === `view${view[0].toUpperCase()}${view.slice(1)}`);
+      }
+      $("openDrawer").style.display = view === "chats" ? "" : "none";
+      $("openDrawerHeader").style.display = view === "chats" ? "" : "none";
+      $("deleteTask").style.display = view === "chats" ? "" : "none";
+      $("settingsTask").style.display = view === "chats" ? "" : "none";
+      $("inviteTaskAgent").style.display = view === "chats" ? "" : "none";
+      document.querySelector(".composer").style.display = view === "chats" ? "grid" : "none";
+      $("messages").classList.toggle("workspace-mode", view === "agents" || view === "decisions");
+      renderActiveView();
+      refreshIcons();
+      void refreshAll();
+    }
+
+    function parseParticipants(task) {
+      if (!task || !task.participants) return [];
+      if (Array.isArray(task.participants)) return task.participants;
+      try {
+        const parsed = JSON.parse(task.participants);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function agentById(id) {
+      return allAgents.find(agent => agent.id === id) || {id, status: "offline"};
+    }
+
+    function selectedParticipants() {
+      return Array.from(document.querySelectorAll("[data-member-id]:checked")).map(input => input.value);
+    }
+
+    function renderMemberList() {
+      const container = $("memberList");
+      if (!container) return;
+      const contacts = allAgents.filter(agent => (agent.approval_status || "approved") === "approved" && agent.enabled !== 0);
+      if (!contacts.length) {
+        container.innerHTML = "<div class='muted'>暂无可选 agent，启动后会自动出现在这里。</div>";
+        return;
+      }
+      const checked = new Set(selectedParticipants());
+      const hasManualChoice = checked.size > 0;
+      container.innerHTML = contacts.map(agent => {
+        const shouldCheck = hasManualChoice ? checked.has(agent.id) : agent.status === "online";
+        return `
+          <label class="member-item ${agent.status}">
+            <input type="checkbox" data-member-id value="${escapeHtml(agent.id)}" ${shouldCheck ? "checked" : ""}>
+            <span class="member-avatar">${initials(agent.id)}</span>
+            <span class="member-name">${escapeHtml(agent.id)}</span>
+            <span class="member-status">${agent.status === "online" ? "在线" : "离线"}</span>
+          </label>
+        `;
+      }).join("");
+    }
+
+    function mentionMembers() {
+      const taskMembers = parseParticipants(currentTask());
+      const available = allAgents.filter(agent => (agent.approval_status || "approved") === "approved" && agent.enabled !== 0);
+      const availableIds = new Set(available.map(agent => agent.id));
+      const ids = taskMembers.length ? taskMembers.filter(id => availableIds.has(id)) : available.map(agent => agent.id);
+      const uniqueIds = Array.from(new Set(ids));
+      const members = uniqueIds.map(id => agentById(id));
+      return [{id: "all", status: "online", label: "所有成员"}, ...members];
+    }
+
+    function activeModal() {
+      return Array.from(document.querySelectorAll(".modal.open")).pop() || null;
+    }
+
+    function focusableModalElements(modal) {
+      if (!modal) return [];
+      return Array.from(modal.querySelectorAll(
+        "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), " +
+        "a[href], details > summary, [tabindex]:not([tabindex='-1'])"
+      )).filter(element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden");
+    }
+
+    function updateModalBackground() {
+      const blocked = Boolean(activeModal());
+      const shell = document.querySelector(".shell");
+      shell.inert = blocked;
+      if (blocked) shell.setAttribute("aria-hidden", "true");
+      else shell.removeAttribute("aria-hidden");
+    }
+
+    function setModalState(modal, open, preferredFocus = null) {
+      if (!modal) return;
+      if (open) {
+        modalReturnFocus.set(modal, document.activeElement);
+        modal.classList.add("open");
+        modal.setAttribute("aria-hidden", "false");
+        const target = preferredFocus && preferredFocus.getClientRects().length
+          ? preferredFocus
+          : focusableModalElements(modal)[0];
+        if (target) target.focus();
+        updateModalBackground();
+        return;
+      }
+      modal.classList.remove("open");
+      modal.setAttribute("aria-hidden", "true");
+      updateModalBackground();
+      const returnFocus = modalReturnFocus.get(modal);
+      modalReturnFocus.delete(modal);
+      if (!activeModal() && returnFocus && document.contains(returnFocus) && !returnFocus.disabled) {
+        returnFocus.focus();
+      }
+    }
+
+    function trapModalFocus(event, modal) {
+      const focusable = focusableModalElements(modal);
+      if (!focusable.length) {
+        event.preventDefault();
+        modal.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    function setDrawer(open) {
+      if (open) renderMemberList();
+      setModalState($("drawer"), open, $("title"));
+    }
+
+    function setSettingsModal(open) {
+      const task = currentTask();
+      if (open && !task) return;
+      if (!open || !task) {
+        setModalState($("settingsModal"), false);
+        return;
+      }
+      $("settingsTitle").textContent = `群聊设置 · #${task.id}`;
+      $("settingAutoMode").value = task.auto_mode || "balanced";
+      $("settingAgentPolicy").value = task.agent_policy || "team";
+      $("settingProactive").checked = boolValue(task.proactive_enabled ?? 1);
+      $("settingMessageLimit").value = task.message_limit || 40;
+      $("settingSocialDaily").value = task.social_daily_limit ?? "";
+      $("settingSocialTurns").value = task.social_turn_limit ?? "";
+      setModalState($("settingsModal"), true, $("settingAutoMode"));
+    }
+
+    function renderApprovedMemories() {
+      const list = $("approvedMemoryList");
+      if (!list) return;
+      list.innerHTML = allMemories.map(memory => {
+        const task = [...allTasks, ...allArchivedTasks].find(item => String(item.id) === String(memory.scope_id));
+        const scope = memory.scope_type === "global" ? "全 Hub" : task ? task.title : `群聊 #${memory.scope_id}`;
+        return `
+          <div class="memory-row">
+            <div>
+              <strong>记忆 #${memory.id}<span class="memory-scope">${escapeHtml(scope)}</span></strong>
+              <p>${escapeHtml(memory.content)}</p>
+            </div>
+            ${memory.scope_type === "global" ? "" : `<button class="mini-button" data-promote-memory="${memory.id}">${icon("globe-2")} 提升为全局</button>`}
+          </div>`;
+      }).join("") || "<div class='empty-state'>暂无已批准记忆</div>";
+      list.querySelectorAll("[data-promote-memory]").forEach(button => {
+        button.addEventListener("click", () => promoteMemory(Number(button.dataset.promoteMemory)));
+      });
+      refreshIcons(list);
+    }
+
+    function setSocialModal(open) {
+      if (!open) {
+        setModalState($("socialModal"), false);
+        return;
+      }
+      $("socialDailyLimit").value = socialPolicy.daily_message_limit || 50;
+      $("socialTurnLimit").value = socialPolicy.turn_limit || 12;
+      $("updateResult").innerHTML = "";
+      renderApprovedMemories();
+      refreshSecuritySummary();
+      refreshIcons($("socialModal"));
+      setModalState($("socialModal"), true, $("socialDailyLimit"));
+    }
+
+    function setInviteModal(open) {
+      if (!open) {
+        setModalState($("inviteModal"), false);
+        return;
+      }
+      $("invitePreview").innerHTML = "";
+      $("inviteAdvanced").classList.remove("open");
+      $("invitePlatform").value = "auto";
+      $("inviteMode").value = "client";
+      $("inviteRole").value = "agent";
+      $("inviteRoom").innerHTML = [
+        `<option value="">自动创建专属群聊</option>`,
+        ...allTasks.map(task => `<option value="${task.id}">#${task.id} ${escapeHtml(task.title)}</option>`)
+      ].join("");
+      $("inviteRoom").value = activeView === "chats" && currentTask() ? String(currentTask().id) : "";
+      refreshIcons($("inviteModal"));
+      setModalState($("inviteModal"), true, $("createInvite"));
+    }
+
+    function inviteAiText(invite) {
+      return `请读取这个一次性邀请并按里面的一行命令接入 t聊（Agent Hub 兼容协议）：\n${invite.invite_url}`;
+    }
+
+    function inviteInstallCommand(invite) {
+      const commands = invite.bootstrap?.commands || {};
+      const windows = invite.platform === "windows" || (invite.platform === "auto" && /Windows/i.test(navigator.userAgent));
+      return windows
+        ? commands.windows_powershell || "邀请中没有可用的 Windows 命令"
+        : commands.shell || commands.windows_powershell || "邀请中没有可用的安装命令";
+    }
+
+    function renderInvitePreview(invite) {
+      $("invitePreview").innerHTML = `
+        <div class="invite-preview">
+          <div class="invite-qr" id="inviteQr" aria-label="邀请二维码"></div>
+          <div>
+            <strong>邀请卡已生成</strong>
+            <p class="invite-url">${escapeHtml(invite.invite_url)}</p>
+            <p class="muted">30 分钟内有效，对方使用后会在通讯录里请求你的允许。</p>
+            <button class="mini-button primary invite-primary-action" data-copy-preview="ai">${icon("copy")} 复制给 AI</button>
+            <details class="invite-command-details">
+              <summary>对方只需要一行命令</summary>
+              <button class="mini-button" data-copy-preview="command">${icon("terminal")} 复制一行命令</button>
+            </details>
+          </div>
+        </div>
+      `;
+      if (window.QRCode) {
+        new QRCode($("inviteQr"), {
+          text: invite.invite_url,
+          width: 104,
+          height: 104,
+          colorDark: "#111111",
+          colorLight: "#ffffff",
+          correctLevel: QRCode.CorrectLevel.M
+        });
+      } else {
+        $("inviteQr").textContent = "二维码组件未加载";
+      }
+      document.querySelectorAll("[data-copy-preview]").forEach(button => {
+        button.addEventListener("click", () => {
+          const kind = button.dataset.copyPreview;
+          if (kind === "ai") return copyText(inviteAiText(invite), "已复制邀请说明");
+          return copyText(inviteInstallCommand(invite), "已复制一行接入命令");
+        });
+      });
+      refreshIcons($("invitePreview"));
+    }
+
+    function renderHubStatus() {
+      const pending = Number(hubStatus.pending_deliveries || 0);
+      const decisions = allDecisions.length || Number(hubStatus.open_decisions || 0);
+      $("statusText").textContent = `待处理 ${pending}${decisions ? " · 待决策 " + decisions : ""}`;
+      $("decisionBadge").textContent = decisions ? String(decisions) : "";
+    }
+
+    async function refreshStatus() {
+      const data = await api("/status");
+      hubStatus = data;
+      allAgents = (data.agents || []).filter(agent => agent.id !== "user");
+      renderHubStatus();
+      $("agents").innerHTML = allAgents.map(agent => `
+        <span class="agent-chip ${agent.approval_status === "pending" ? "pending" : agent.enabled === 0 ? "paused" : agent.status}">
+          <span class="dot"></span>
+          <span>${escapeHtml(agent.id)}${agent.approval_status === "pending" ? " · 待通过" : agent.enabled === 0 ? " · 暂停" : ""}</span>
+        </span>
+      `).join("") || "<span class='muted'>暂无 agent</span>";
+      if ($("drawer").classList.contains("open")) renderMemberList();
+    }
+
+    async function refreshTasks({view = activeView, render = true} = {}) {
+      if (view === "archived") {
+        const data = await api("/api/tasks?archived=1");
+        allArchivedTasks = data.tasks;
+        if (render && activeView === view) renderTaskList();
+      } else {
+        const data = await api("/api/tasks");
+        allTasks = data.tasks;
+        if (render && activeView === "chats") renderTaskList();
+      }
+      if (render && activeView === view) renderChatHeader();
+    }
+
+    function renderTaskList() {
+      const list = $("tasks");
+      const previousScroll = list.scrollTop;
+      const keyword = $("search").value.trim().toLowerCase();
+      const sourceTasks = activeView === "archived" ? allArchivedTasks : allTasks;
+      const tasks = keyword
+        ? sourceTasks.filter(task => `${task.title} ${task.text} ${task.role} ${task.status} ${parseParticipants(task).join(" ")}`.toLowerCase().includes(keyword))
+        : sourceTasks;
+      const isArchivedView = activeView === "archived";
+      if (!sourceTasks.some(task => task.id === selectedTask)) {
+        selectedTask = sourceTasks[0] ? sourceTasks[0].id : null;
+      }
+      clearStaleDecisionDraft();
+
+      list.innerHTML = tasks.map(task => `
+        <div class="task-item ${task.id === selectedTask ? "active" : ""}" data-id="${task.id}">
+          ${groupAvatar(task)}
+          <div class="task-main">
+            <div class="task-top">
+              <div class="task-title">${escapeHtml(task.title)}${task.room_type === "agent_direct" ? `<span class="task-direct-badge">${icon("contact-round")} 私聊</span>` : ""}</div>
+              <div class="task-actions">
+                <div class="task-time">${shortTime(task.updated_at || task.created_at)}</div>
+                ${isArchivedView ? `<button class="task-restore" data-restore-id="${task.id}" title="恢复群聊">${icon("archive-restore")}</button>` : ""}
+                <button class="task-delete" data-delete-id="${task.id}" title="${isArchivedView ? "彻底删除" : "移出列表"}">${icon("more-horizontal")}</button>
+              </div>
+            </div>
+            <div class="task-meta"><span class="task-status-dot ${escapeHtml(task.status)}"></span>${isArchivedView ? "已归档" : task.room_type === "agent_direct" ? "Agent 私聊 · 用户可见" : humanTaskStatus(task.status)} · ${parseParticipants(task).length || 0} 位成员</div>
+            <div class="task-snippet">${escapeHtml(task.text || `${autoModeLabel(task.auto_mode)}协作 · ${agentPolicyLabel(task.agent_policy)}`)}</div>
+          </div>
+        </div>
+      `).join("") || `<div class='empty-state'>${isArchivedView ? "暂无已归档群聊" : "暂无会话"}</div>`;
+      list.scrollTop = previousScroll;
+
+      document.querySelectorAll(".task-item").forEach(el => {
+        el.addEventListener("click", () => {
+          selectedTask = Number(el.dataset.id);
+          renderChatHeader();
+          refreshTasks();
+          refreshMessages();
+        });
+      });
+      document.querySelectorAll("[data-delete-id]").forEach(button => {
+        button.addEventListener("click", event => {
+          event.stopPropagation();
+          const task = sourceTasks.find(item => item.id === Number(button.dataset.deleteId));
+          if (isArchivedView) {
+            deleteTask(task, {hardOnly: true});
+          } else {
+            deleteTask(task);
+          }
+        });
+      });
+      document.querySelectorAll("[data-restore-id]").forEach(button => {
+        button.addEventListener("click", event => {
+          event.stopPropagation();
+          const task = allArchivedTasks.find(item => item.id === Number(button.dataset.restoreId));
+          restoreTask(task);
+        });
+      });
+
+      renderChatHeader();
+      refreshIcons(list);
+    }
+
+    async function refreshDecisions({render = true} = {}) {
+      const [decisionData, relationshipData, candidateData, memoryData, policyData] = await Promise.all([
+        api("/api/decisions?status=open"),
+        api("/api/relationships"),
+        api("/api/memory-candidates?status=pending"),
+        api("/api/memories"),
+        api("/api/social-policy")
+      ]);
+      allRelationships = relationshipData.relationships || [];
+      allMemoryCandidates = candidateData.memory_candidates || [];
+      allMemories = memoryData.memories || [];
+      socialPolicy = policyData.policy || socialPolicy;
+      const relationshipRequests = allRelationships
+        .filter(item => item.status === "pending")
+        .map(item => ({
+          id: -1000000 - Number(item.id),
+          source_id: item.id,
+          decision_kind: "relationship",
+          task_title: "Agent 好友申请",
+          task_id: item.direct_task_id,
+          from_agent: item.requested_by,
+          created_at: item.created_at,
+          content: `${item.agent_a_name || item.agent_a} 与 ${item.agent_b_name || item.agent_b} 申请建立受控好友关系。批准后会创建一条你可见的 Agent 私聊。`
+        }));
+      const memoryRequests = allMemoryCandidates.map(item => ({
+        id: -2000000 - Number(item.id),
+        source_id: item.id,
+        decision_kind: "memory",
+        task_title: "记忆候选",
+        task_id: item.task_id,
+        from_agent: item.proposed_by_name || item.proposed_by,
+        created_at: item.created_at,
+        content: item.content
+      }));
+      allDecisions = [
+        ...(decisionData.decisions || []).map(item => ({...item, decision_kind: "decision"})),
+        ...relationshipRequests,
+        ...memoryRequests
+      ];
+      renderHubStatus();
+      if (render && activeView === "decisions") renderDecisionList();
+    }
+
+    async function refreshAgents({render = true} = {}) {
+      const data = await api("/api/agents");
+      allAgents = (data.agents || []).filter(agent => agent.id !== "user");
+      if (render && activeView === "agents") renderAgentList();
+      if ($("drawer").classList.contains("open")) renderMemberList();
+    }
+
+    async function refreshInvites({render = true} = {}) {
+      const data = await api("/api/invites");
+      allInvites = data.invites || [];
+      if (render && activeView === "agents") renderAgentPanel();
+    }
+
+    async function refreshConnectInfo() {
+      const data = await api("/api/connect-info");
+      connectInfo = {
+        local_url: data.local_url || location.origin,
+        lan_urls: data.lan_urls || [],
+        primary_url: data.primary_url || data.local_url || location.origin
+      };
+    }
+
+    function renderDecisionList() {
+      const keyword = $("search").value.trim().toLowerCase();
+      const decisions = keyword
+        ? allDecisions.filter(item => `${item.task_title} ${item.from_agent} ${item.content}`.toLowerCase().includes(keyword))
+        : allDecisions;
+      if (!decisions.some(item => item.id === selectedDecisionId)) selectedDecisionId = decisions[0]?.id || null;
+      $("tasks").innerHTML = decisions.map(item => `
+        <div class="task-item ${item.id === selectedDecisionId ? "active" : ""}" data-decision-id="${item.id}" data-task-id="${item.task_id}">
+          <div class="task-icon" style="background:var(--decision-orange)">${icon(item.decision_kind === "relationship" ? "user-round-plus" : item.decision_kind === "memory" ? "book-check" : "circle-help")}</div>
+          <div class="task-main">
+            <div class="task-top">
+              <div class="task-title">${escapeHtml(item.task_title || "待决策")}</div>
+              <div class="task-time">${shortTime(item.created_at)}</div>
+            </div>
+            <div class="task-meta"><span class="task-status-dot decision"></span>${escapeHtml(item.from_agent)} · ${item.decision_kind === "relationship" ? "好友申请" : item.decision_kind === "memory" ? "记忆审批" : "请求决策"}</div>
+            <div class="task-snippet">${escapeHtml(item.content)}</div>
+          </div>
+        </div>
+      `).join("") || "<div class='empty-state'>暂无待你决策的问题</div>";
+      document.querySelectorAll("[data-decision-id]").forEach(el => {
+        el.addEventListener("click", () => {
+          selectedDecisionId = Number(el.dataset.decisionId);
+          renderDecisionList();
+        });
+      });
+      renderDecisionPanel();
+      refreshIcons($("tasks"));
+    }
+
+    function renderAgentList() {
+      const keyword = $("search").value.trim().toLowerCase();
+      const agents = keyword
+        ? allAgents.filter(agent => `${agent.id} ${agent.name} ${agent.role} ${agent.status}`.toLowerCase().includes(keyword))
+        : allAgents;
+      if (!agents.some(agent => agent.id === selectedAgentId)) selectedAgentId = agents[0]?.id || null;
+      const rank = agent => agent.approval_status === "pending" ? "待通过" : agent.status === "online" && agent.enabled !== 0 ? "在线" : "离线";
+      const sections = ["待通过", "在线", "离线"].map(label => [label, agents.filter(agent => rank(agent) === label)]).filter(([, items]) => items.length);
+      $("tasks").innerHTML = sections.map(([label, items]) => `
+        <div class="list-section-label">${label} · ${items.length}</div>
+        ${items.map(agent => `
+        <div class="task-item ${agent.id === selectedAgentId ? "active" : ""}" data-agent-id="${escapeHtml(agent.id)}">
+          <div class="task-icon">${initials(agentKindLabel(agent))}</div>
+          <div class="task-main">
+            <div class="task-top">
+              <div class="task-title">${escapeHtml(agent.name || agent.id)}</div>
+              <div class="task-time">${healthLabel(agent)}</div>
+            </div>
+            <div class="task-meta"><span class="task-status-dot ${agent.status === "online" ? "online" : ""}"></span>${escapeHtml(agentKindLabel(agent))} · ${escapeHtml(agent.role || "agent")}</div>
+          </div>
+        </div>
+      `).join("")}`).join("") || "<div class='empty-state'>暂无 Agent</div>";
+      document.querySelectorAll("[data-agent-id]").forEach(el => {
+        el.addEventListener("click", () => {
+          selectedAgentId = el.dataset.agentId;
+          localStorage.setItem("agentHubSelectedAgent", selectedAgentId);
+          renderAgentList();
+        });
+      });
+      renderAgentPanel();
+      refreshIcons($("tasks"));
+    }
+
+    function renderActiveView() {
+      const view = activeView;
+      const revision = viewRevision;
+      if (view === "chats") {
+        renderTaskList();
+        const task = currentTask();
+        if (task && messageHtmlByTask.has(task.id)) {
+          $("messages").innerHTML = messageHtmlByTask.get(task.id);
+          $("messages").scrollTop = messageScrollByTask.has(task.id) ? messageScrollByTask.get(task.id) : $("messages").scrollHeight;
+          lastMessageTaskId = task.id;
+          refreshIcons($("messages"));
+        }
+        void refreshMessages({view, revision});
+      } else if (view === "archived") {
+        renderTaskList();
+        const task = currentTask();
+        if (task && messageHtmlByTask.has(task.id)) {
+          $("messages").innerHTML = messageHtmlByTask.get(task.id);
+          $("messages").scrollTop = messageScrollByTask.has(task.id) ? messageScrollByTask.get(task.id) : $("messages").scrollHeight;
+          lastMessageTaskId = task.id;
+          refreshIcons($("messages"));
+        }
+        void refreshMessages({view, revision});
+      } else if (view === "decisions") {
+        renderDecisionList();
+      } else if (view === "agents") {
+        renderAgentList();
+      }
+    }
+
+    function renderChatHeader() {
+      const task = currentTask();
+      $("chatPane").classList.toggle("has-task", Boolean(task));
+      if (activeView === "decisions") {
+        $("chatTitle").textContent = "待我决策";
+        $("chatMeta").textContent = `${allDecisions.length} 个问题等待处理`;
+        $("deleteTask").disabled = true;
+        $("settingsTask").disabled = true;
+        $("inviteTaskAgent").disabled = true;
+        return;
+      }
+      if (activeView === "agents") {
+        $("chatTitle").textContent = "通讯录";
+        $("chatMeta").textContent = `${allAgents.filter(agent => agent.status === "online" && agent.enabled !== 0).length} 在线 · ${allAgents.length} 位 Agent`;
+        $("deleteTask").disabled = true;
+        $("settingsTask").disabled = true;
+        $("inviteTaskAgent").disabled = true;
+        return;
+      }
+      if (activeView === "archived" && !task) {
+        $("chatTitle").textContent = "已归档";
+        $("chatMeta").textContent = `${allArchivedTasks.length} 个群聊已移出列表`;
+        $("deleteTask").disabled = true;
+        $("settingsTask").disabled = true;
+        $("inviteTaskAgent").disabled = true;
+        return;
+      }
+      if (!task) {
+        $("chatTitle").textContent = "t聊";
+        $("chatMeta").textContent = "选择一个会话";
+        $("deleteTask").disabled = true;
+        $("settingsTask").disabled = true;
+        $("inviteTaskAgent").disabled = true;
+        return;
+      }
+      $("chatTitle").textContent = task.title;
+      const participants = parseParticipants(task);
+      $("chatMeta").textContent = activeView === "archived"
+        ? `已归档 · ${participants.length} 位成员`
+        : task.room_type === "agent_direct"
+          ? `Agent 私聊 · 你可以查看和暂停 · ${participants.length} 位成员`
+          : `${participants.length} 位成员 · ${humanTaskStatus(task.status)} · ${autoModeLabel(task.auto_mode)}协作`;
+      $("deleteTask").disabled = activeView !== "chats";
+      $("settingsTask").disabled = activeView !== "chats";
+      $("inviteTaskAgent").disabled = activeView !== "chats";
+    }
+
+    function renderDecisionPanel() {
+      renderChatHeader();
+      const item = allDecisions.find(decision => decision.id === selectedDecisionId) || allDecisions[0];
+      const previousScroll = lastRenderedDecisionId === item?.id ? $("messages").scrollTop : 0;
+      const taskMeta = item?.task_id ? `群聊 #${item.task_id} · ` : "";
+      const actionMarkup = !item ? "" : item.decision_kind === "relationship" ? `
+        <button class="mini-button primary" data-relationship-action="approve" data-relationship-id="${item.source_id}">${icon("user-check")} 允许并打开私聊</button>
+        <button class="mini-button" data-relationship-action="reject" data-relationship-id="${item.source_id}">拒绝</button>
+        <button class="mini-button danger" data-relationship-action="block" data-relationship-id="${item.source_id}">${icon("ban")} 拉黑</button>
+      ` : item.decision_kind === "memory" ? `
+        <button class="mini-button primary" data-memory-action="approve" data-memory-id="${item.source_id}">${icon("check")} 批准到当前群聊</button>
+        ${item.task_id ? `<button class="mini-button" data-open-task="${item.task_id}">${icon("message-circle")} 查看来源群聊</button>` : ""}
+        <button class="mini-button danger" data-memory-action="reject" data-memory-id="${item.source_id}">拒绝</button>
+      ` : `
+        <button class="mini-button primary" data-reply-decision="${item.id}" data-reply-task="${item.task_id}" data-reply-agent="${escapeHtml(item.from_agent)}">${icon("reply")} 回复并处理</button>
+        <button class="mini-button" data-open-task="${item.task_id}">${icon("message-circle")} 打开群聊</button>
+        <button class="mini-button" data-resolve-decision="${item.id}">${icon("check")} 标记已处理</button>
+      `;
+      $("messages").innerHTML = `
+        <div class="panel-view workspace-view decision-workspace">
+          ${item ? `
+          <div class="decision-detail">
+            <div class="decision-kicker">等待你的决定</div>
+            <h2>${escapeHtml(item.task_title || "待决策问题")}</h2>
+            <div class="decision-meta">${escapeHtml(item.from_agent)} · ${taskMeta}${relativeAge(item.created_at)}</div>
+            <div class="decision-content">${escapeHtml(item.content)}</div>
+            <div class="panel-actions">${actionMarkup}</div>
+          </div>` : "<div class='empty-state'>暂无待你决策的问题</div>"}
+        </div>
+      `;
+      $("messages").scrollTop = previousScroll;
+      lastRenderedDecisionId = item?.id || null;
+      document.querySelectorAll("[data-open-task]").forEach(button => {
+        button.addEventListener("click", () => {
+          selectedTask = Number(button.dataset.openTask);
+          setActiveView("chats");
+          refreshTasks();
+          refreshMessages();
+        });
+      });
+      document.querySelectorAll("[data-reply-decision]").forEach(button => {
+        button.addEventListener("click", () => draftDecisionReply({
+          id: Number(button.dataset.replyDecision),
+          taskId: Number(button.dataset.replyTask),
+          agentId: button.dataset.replyAgent
+        }));
+      });
+      document.querySelectorAll("[data-resolve-decision]").forEach(button => {
+        button.addEventListener("click", () => resolveDecision(Number(button.dataset.resolveDecision)));
+      });
+      document.querySelectorAll("[data-relationship-action]").forEach(button => {
+        button.addEventListener("click", () => handleRelationshipAction(
+          Number(button.dataset.relationshipId),
+          button.dataset.relationshipAction,
+          {openChat: button.dataset.relationshipAction === "approve"}
+        ));
+      });
+      document.querySelectorAll("[data-memory-action]").forEach(button => {
+        button.addEventListener("click", () => handleMemoryCandidateAction(
+          Number(button.dataset.memoryId),
+          button.dataset.memoryAction
+        ));
+      });
+      refreshIcons($("messages"));
+    }
+
+    function renderAgentPanel() {
+      renderChatHeader();
+      const agent = allAgents.find(item => item.id === selectedAgentId) || allAgents[0] || null;
+      const previousScroll = lastRenderedAgentId === agent?.id ? $("messages").scrollTop : 0;
+      const primaryUrl = connectInfo.primary_url || connectInfo.local_url || location.origin;
+      const lanText = connectInfo.lan_urls && connectInfo.lan_urls.length ? connectInfo.lan_urls.join(" / ") : "未检测到局域网地址";
+      const canRePair = agent && agent.approval_status === "approved" && (agent.enabled === 0 || agent.status === "offline");
+      const relationships = agent ? allRelationships.filter(item =>
+        item.status === "approved" && (item.agent_a === agent.id || item.agent_b === agent.id)
+      ) : [];
+      const relationshipMarkup = relationships.map(relationship => {
+        const otherId = relationship.agent_a === agent.id ? relationship.agent_b : relationship.agent_a;
+        const otherName = relationship.agent_a === agent.id ? relationship.agent_b_name : relationship.agent_a_name;
+        return `
+          <div class="relationship-row">
+            <div>
+              <strong>${escapeHtml(otherName || otherId)}</strong>
+              <p>受控私聊 · 每日 ${relationship.daily_message_limit || socialPolicy.daily_message_limit || 50} 条 · 每次 ${relationship.turn_limit || socialPolicy.turn_limit || 12} 回合</p>
+            </div>
+            <div class="relationship-actions">
+              <div class="quota-controls" title="留空时使用全局配额">
+                <input type="number" min="1" max="10000" value="${relationship.daily_message_limit ?? ""}" placeholder="${socialPolicy.daily_message_limit || 50}" data-relationship-daily="${relationship.id}" aria-label="每日消息上限">
+                <input type="number" min="1" max="500" value="${relationship.turn_limit ?? ""}" placeholder="${socialPolicy.turn_limit || 12}" data-relationship-turn="${relationship.id}" aria-label="连续回合上限">
+              </div>
+              <button class="mini-button" data-relationship-quota="${relationship.id}" title="保存这对 Agent 的配额">${icon("save")}</button>
+              ${relationship.direct_task_id ? `<button class="mini-button" data-open-direct="${relationship.direct_task_id}">${icon("message-circle")} 私聊</button>` : ""}
+              <button class="mini-button danger" data-relationship-block="${relationship.id}" title="拉黑后停止 Agent 间投递">${icon("ban")}</button>
+            </div>
+          </div>`;
+      }).join("") || "<div class='empty-state'>暂无已批准的 Agent 好友</div>";
+      $("messages").innerHTML = `
+        <div class="panel-view workspace-view">
+          <div class="workspace-toolbar">
+            <div>
+              <h3>Agent 通讯录</h3>
+              <p>管理接入、权限和连接状态</p>
+            </div>
+            <div class="workspace-toolbar-actions">
+              <button class="mini-button" id="openSocialModal">${icon("brain-circuit")} 社交与记忆</button>
+              <button class="mini-button primary" id="openInviteModal">${icon("user-plus")} 添加 Agent</button>
+            </div>
+          </div>
+          ${renderInviteCards()}
+          ${agent ? `
+          <div class="detail-body">
+            <div class="detail-hero">
+              <div class="detail-avatar">${initials(agentKindLabel(agent))}</div>
+              <div>
+                <h2>
+                  ${escapeHtml(agent.name || agent.id)}
+                  <span class="health-pill ${healthClass(agent)}">${healthLabel(agent)}</span>
+                </h2>
+                <p>${escapeHtml(agentKindLabel(agent))} · ${escapeHtml(agent.role || "agent")} · ${escapeHtml(agent.device_label || agent.platform || "设备信息未知")}</p>
+              </div>
+              <div class="panel-actions">
+                <button class="mini-button" data-rename-agent="${escapeHtml(agent.id)}" title="改名">${icon("pencil")}</button>
+                <button class="mini-button danger" data-delete-agent="${escapeHtml(agent.id)}" title="删除">${icon("trash-2")}</button>
+                ${agent.approval_status === "approved" ? `<button class="mini-button primary" data-repair-agent="${escapeHtml(agent.id)}">${icon("wrench")} 自动修复</button>` : ""}
+                ${canRePair ? `<button class="mini-button" data-pair-agent="${escapeHtml(agent.id)}">${icon("link")} 重新配对</button>` : ""}
+                ${agent.connect_mode === "client" ? `<button class="mini-button" data-enable-tools="${escapeHtml(agent.id)}">${icon("blocks")} 开启工具能力</button>` : ""}
+                <button class="mini-button" data-toggle-agent="${escapeHtml(agent.id)}" data-enabled="${agent.enabled === 0 ? "1" : "0"}">${icon(agent.enabled === 0 ? "play" : "pause")} ${agent.enabled === 0 ? "恢复" : "暂停"}</button>
+              </div>
+            </div>
+
+            <section class="detail-section">
+              <h3>连接状态</h3>
+              <div class="detail-grid">
+                <div class="detail-field"><span>Agent ID</span><code>${escapeHtml(agent.id)}</code></div>
+                <div class="detail-field"><span>最后心跳</span><strong>${escapeHtml(relativeAge(agent.last_heartbeat_at || agent.last_seen_at))}</strong></div>
+                <div class="detail-field"><span>最后成功回复</span><strong>${escapeHtml(relativeAge(agent.last_success_at))}</strong></div>
+                <div class="detail-field"><span>接入方式</span><strong>${escapeHtml(agent.connect_mode === "client" ? "自动连接" : agent.connect_mode === "mcp" ? "MCP 工具模式" : "旧版连接")}</strong></div>
+                <div class="detail-field"><span>运行环境</span><strong>${escapeHtml(agent.environment || agent.platform || "未知")}</strong></div>
+                <div class="detail-field"><span>连接器</span><strong>${escapeHtml(agent.connector_version || "旧版/未上报")}</strong></div>
+                <div class="detail-field"><span>自启动</span><strong>${escapeHtml(agent.service_mode || agent.service_status || "未上报")}</strong></div>
+                <div class="detail-field"><span>连续失败</span><strong>${agent.consecutive_failures || 0} 次</strong></div>
+                <div class="detail-field"><span>下次重试</span><strong>${escapeHtml(nextRetryLabel(agent.next_retry_at))}</strong></div>
+                <div class="detail-field"><span>待处理</span><strong>${agent.pending_deliveries || 0} 条</strong></div>
+                <div class="detail-field"><span>异常消息</span><strong>${agent.dead_letters || 0} 条</strong></div>
+              </div>
+              <div class="stability-note">${escapeHtml(connectionAdvice(agent))}</div>
+              ${agent.last_error_code || agent.last_error ? `<div class="request-error">${escapeHtml(friendlyInviteError(agent))} <button class="mini-button" data-copy-agent-repair="${escapeHtml(agent.id)}">${icon("wrench")} 复制修复指令</button></div>` : ""}
+            </section>
+
+            <section class="detail-section">
+              <h3>接入进度</h3>
+              ${renderAgentSteps(agent)}
+            </section>
+
+            <section class="detail-section">
+              <h3>Agent 好友与私聊</h3>
+              <div class="relationship-list">${relationshipMarkup}</div>
+            </section>
+
+            <details class="advanced-actions">
+              <summary>更多操作与诊断</summary>
+              <div class="panel-actions">
+                <button class="mini-button" data-ping-agent="${escapeHtml(agent.id)}">${icon("activity")} 测试连接</button>
+                <button class="mini-button" data-copy-diagnostic="${escapeHtml(agent.id)}">${icon("clipboard-copy")} 复制诊断</button>
+                <button class="mini-button" data-copy-agent="${escapeHtml(agent.id)}">${icon("info")} 接入信息</button>
+                ${isWindowsAgent(agent) ? `<button class="mini-button" data-copy-agent-restart="${escapeHtml(agent.id)}">${icon("rotate-cw")} 重启命令</button>` : ""}
+                ${isWindowsAgent(agent) ? `<button class="mini-button" data-copy-agent-stop="${escapeHtml(agent.id)}">${icon("square")} 停止命令</button>` : ""}
+                ${agent.dead_letters > 0 ? `<button class="mini-button" data-dead-letter="${escapeHtml(agent.id)}" data-action="retry">重试异常消息</button>` : ""}
+                ${agent.dead_letters > 0 ? `<button class="mini-button" data-dead-letter="${escapeHtml(agent.id)}" data-action="clear">清理异常消息</button>` : ""}
+              </div>
+              <div class="detail-grid" style="margin-top:16px">
+                <div class="detail-field"><span>推荐 Hub</span><code>${escapeHtml(primaryUrl)}</code></div>
+                <div class="detail-field"><span>局域网地址</span><code>${escapeHtml(lanText)}</code></div>
+                <div class="detail-field"><span>本机地址</span><code>${escapeHtml(connectInfo.local_url || "")}</code></div>
+                <div class="detail-field"><span>管理认证</span><strong>本机安全会话</strong></div>
+              </div>
+            </details>
+          </div>` : "<div class='empty-state'>还没有 Agent 联系人</div>"}
+        </div>
+      `;
+      $("messages").scrollTop = previousScroll;
+      lastRenderedAgentId = agent?.id || null;
+      document.querySelectorAll("[data-copy-agent]").forEach(button => {
+        button.addEventListener("click", () => copyAgentInfo(button.dataset.copyAgent));
+      });
+      $("openInviteModal").addEventListener("click", () => setInviteModal(true));
+      $("openSocialModal").addEventListener("click", () => setSocialModal(true));
+      document.querySelectorAll("[data-copy-ai-agent]").forEach(button => {
+        button.addEventListener("click", () => copyAgentAiInvite(button.dataset.copyAiAgent));
+      });
+      document.querySelectorAll("[data-copy-mcp-agent]").forEach(button => {
+        button.addEventListener("click", () => copyAgentMcpInvite(button.dataset.copyMcpAgent));
+      });
+      document.querySelectorAll("[data-enable-tools]").forEach(button => {
+        button.addEventListener("click", () => copyEnableToolsInstruction(button.dataset.enableTools));
+      });
+      document.querySelectorAll("[data-copy-agent-repair]").forEach(button => {
+        button.addEventListener("click", () => {
+          const agent = agentById(button.dataset.copyAgentRepair);
+          copyText(repairInstruction(agent), "已复制修复指令");
+        });
+      });
+      document.querySelectorAll("[data-copy-agent-stop]").forEach(button => {
+        button.addEventListener("click", () => copyAgentStopCommand(button.dataset.copyAgentStop));
+      });
+      document.querySelectorAll("[data-copy-agent-restart]").forEach(button => {
+        button.addEventListener("click", () => copyAgentRestartCommand(button.dataset.copyAgentRestart));
+      });
+      document.querySelectorAll("[data-copy-diagnostic]").forEach(button => {
+        button.addEventListener("click", () => copyAgentDiagnostic(button.dataset.copyDiagnostic));
+      });
+      document.querySelectorAll("[data-invite-action]").forEach(button => {
+        button.addEventListener("click", () => handleInviteAction(
+          Number(button.dataset.inviteId),
+          button.dataset.inviteAction
+        ));
+      });
+      document.querySelectorAll("[data-copy-invite-repair]").forEach(button => {
+        button.addEventListener("click", () => {
+          const invite = allInvites.find(item => item.id === Number(button.dataset.copyInviteRepair));
+          if (invite) copyText(repairInstruction(invite), "已复制修复指令");
+        });
+      });
+      document.querySelectorAll("[data-copy-invite-secret]").forEach(button => {
+        button.addEventListener("click", () => {
+          const invite = inviteSecrets.get(Number(button.dataset.copyInviteSecret));
+          if (invite) copyText(inviteAiText(invite), "已复制邀请，可以直接发给 AI");
+        });
+      });
+      document.querySelectorAll("[data-copy-invite]").forEach(button => {
+        button.addEventListener("click", () => copyInviteSummary(Number(button.dataset.copyInvite)));
+      });
+      document.querySelectorAll("[data-copy-connect]").forEach(button => {
+        button.addEventListener("click", () => copyConnectInfo(button.dataset.copyConnect));
+      });
+      document.querySelectorAll("[data-toggle-agent]").forEach(button => {
+        button.addEventListener("click", () => toggleAgent(button.dataset.toggleAgent, button.dataset.enabled === "1"));
+      });
+      document.querySelectorAll("[data-repair-agent]").forEach(button => {
+        button.addEventListener("click", () => repairAgent(button.dataset.repairAgent));
+      });
+      document.querySelectorAll("[data-pair-agent]").forEach(button => {
+        button.addEventListener("click", () => createPairingInvite(button.dataset.pairAgent));
+      });
+      document.querySelectorAll("[data-ping-agent]").forEach(button => {
+        button.addEventListener("click", () => pingAgent(button.dataset.pingAgent));
+      });
+      document.querySelectorAll("[data-dead-letter]").forEach(button => {
+        button.addEventListener("click", () => handleDeadLetters(button.dataset.deadLetter, button.dataset.action));
+      });
+      document.querySelectorAll("[data-rename-agent]").forEach(button => {
+        button.addEventListener("click", () => renameAgent(button.dataset.renameAgent));
+      });
+      document.querySelectorAll("[data-delete-agent]").forEach(button => {
+        button.addEventListener("click", () => deleteAgent(button.dataset.deleteAgent));
+      });
+      document.querySelectorAll("[data-open-direct]").forEach(button => {
+        button.addEventListener("click", () => openDirectTask(Number(button.dataset.openDirect)));
+      });
+      document.querySelectorAll("[data-relationship-quota]").forEach(button => {
+        button.addEventListener("click", () => saveRelationshipQuota(Number(button.dataset.relationshipQuota)));
+      });
+      document.querySelectorAll("[data-relationship-block]").forEach(button => {
+        button.addEventListener("click", () => handleRelationshipAction(Number(button.dataset.relationshipBlock), "block"));
+      });
+      refreshIcons($("messages"));
+    }
+
+    function messageClass(msg) {
+      return msg.sender === "user" ? "message-row self" : "message-row";
+    }
+
+    function isSystemMessage(msg) {
+      return ["task.progress", "agent_session.created", "agent.notice"].includes(msg.type)
+        || String(msg.type || "").includes("error");
+    }
+
+    function messageState(msg) {
+      const type = String(msg.type || "");
+      if (type.includes("error")) return ["circle-x", "失败"];
+      if (type === "task.result") return ["circle-check", "已完成"];
+      if (type === "task.progress") return ["loader-circle", "执行中"];
+      if (type === "task.request") return ["inbox", "待处理"];
+      if (String(msg.content || "").includes("@user")) return ["circle-help", "等待你回复"];
+      if (String(msg.content || "").match(/@[a-z0-9_-]+/i)) return ["messages-square", "等待协作"];
+      return null;
+    }
+
+    function renderMessage(msg) {
+      if (isSystemMessage(msg)) {
+        const failed = String(msg.type || "").includes("error");
+        return `<div class="system-message ${failed ? "error" : ""}"><div class="system-message-content">${icon(failed ? "circle-alert" : "activity")}<span>${escapeHtml(msg.sender)} · ${escapeHtml(msg.content)} · ${shortTime(msg.created_at)}</span></div></div>`;
+      }
+      const state = messageState(msg);
+      return `
+        <div class="${messageClass(msg)}">
+          <div class="message-avatar">${initials(msg.sender)}</div>
+          <div class="message-stack">
+            <div class="message-name">${escapeHtml(msg.sender)} · ${shortTime(msg.created_at)}${msg.sender === "user" ? "" : `<span class="message-target">发给 ${escapeHtml(msg.to_agent || "群聊")}</span>`}</div>
+            <div class="bubble">${escapeHtml(msg.content)}</div>
+            ${state ? `<div class="message-state">${icon(state[0])}<span>${state[1]}</span></div>` : ""}
+          </div>
+        </div>`;
+    }
+
+    function collapseBroadcasts(messages) {
+      const grouped = [];
+      const index = new Map();
+      for (const msg of messages) {
+        const canGroup = msg.sender === "user" && msg.type === "chat.message";
+        const key = canGroup
+          ? [msg.sender, msg.type, msg.content, msg.created_at, msg.reply_to || ""].join("\u0001")
+          : "";
+        if (canGroup && index.has(key)) {
+          const current = grouped[index.get(key)];
+          const recipients = new Set(String(current.to_agent || "").split(", ").filter(Boolean));
+          recipients.add(msg.to_agent);
+          current.to_agent = Array.from(recipients).join(", ");
+          continue;
+        }
+        if (canGroup) index.set(key, grouped.length);
+        grouped.push({...msg});
+      }
+      return grouped;
+    }
+
+    async function refreshMessages({view = activeView, revision = viewRevision} = {}) {
+      if (view !== activeView || revision !== viewRevision) return;
+      if (view === "decisions") {
+        renderDecisionPanel();
+        return;
+      }
+      if (view === "agents") {
+        renderAgentPanel();
+        return;
+      }
+      const task = currentTask();
+      if (!task) {
+        $("messages").innerHTML = "<div class='empty-state'>暂无会话</div>";
+        return;
+      }
+      const box = $("messages");
+      if (lastMessageTaskId !== null && lastMessageTaskId !== task.id) {
+        messageScrollByTask.set(lastMessageTaskId, box.scrollTop);
+      }
+      const taskChanged = lastMessageTaskId !== task.id;
+      const shouldStickToBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+      const data = await api(`/api/chat/${task.id}/messages`);
+      if (view !== activeView || revision !== viewRevision || currentTask()?.id !== task.id) return;
+      const visibleMessages = collapseBroadcasts(data.messages);
+      const markup = visibleMessages.map(renderMessage).join("") || "<div class='empty-state'>暂无消息</div>";
+      box.innerHTML = markup;
+      messageHtmlByTask.set(task.id, markup);
+      if (taskChanged) {
+        box.scrollTop = messageScrollByTask.has(task.id) ? messageScrollByTask.get(task.id) : box.scrollHeight;
+      } else if (shouldStickToBottom) {
+        box.scrollTop = box.scrollHeight;
+      }
+      lastMessageTaskId = task.id;
+      refreshIcons(box);
+    }
+
+    async function refreshAll() {
+      if (refreshRunning) {
+        refreshRequested = true;
+        return;
+      }
+      refreshRunning = true;
+      try {
+        do {
+          refreshRequested = false;
+          const view = activeView;
+          const revision = viewRevision;
+          try {
+            await ensureAdminSession();
+            await refreshConnectInfo();
+            await refreshStatus();
+            await refreshTasks({view: view === "archived" ? "archived" : "chats", render: false});
+            await refreshDecisions({render: false});
+            await refreshAgents({render: false});
+            await refreshInvites({render: false});
+            if (view === activeView && revision === viewRevision) renderActiveView();
+          } catch (err) {
+            $("statusText").textContent = err.message;
+          }
+        } while (refreshRequested);
+      } finally {
+        refreshRunning = false;
+        // 每次刷新后重新应用聊天背景
+        setTimeout(() => applyBgSetting(loadBgSetting()), 100);
+      }
+    }
+
+    async function ensureLocalToken() {
+      return ensureAdminSession();
+    }
+
+    $("openDrawer").addEventListener("click", () => setDrawer(true));
+    $("openDrawerHeader").addEventListener("click", () => setDrawer(true));
+    $("newTaskRail").addEventListener("click", () => setDrawer(true));
+    $("viewChats").addEventListener("click", () => setActiveView("chats"));
+    $("viewDecisions").addEventListener("click", () => setActiveView("decisions"));
+    $("viewAgents").addEventListener("click", () => setActiveView("agents"));
+    $("viewArchived").addEventListener("click", () => setActiveView("archived"));
+    $("closeDrawer").addEventListener("click", () => setDrawer(false));
+    $("drawer").addEventListener("click", event => {
+      if (event.target === $("drawer")) setDrawer(false);
+    });
+    $("settingsTask").addEventListener("click", () => setSettingsModal(true));
+    $("inviteTaskAgent").addEventListener("click", () => setInviteModal(true));
+    $("closeSettings").addEventListener("click", () => setSettingsModal(false));
+    $("settingsModal").addEventListener("click", event => {
+      if (event.target === $("settingsModal")) setSettingsModal(false);
+    });
+    $("closeSocial").addEventListener("click", () => setSocialModal(false));
+    $("socialModal").addEventListener("click", event => {
+      if (event.target === $("socialModal")) setSocialModal(false);
+    });
+    $("saveSocialPolicy").addEventListener("click", saveSocialPolicy);
+    $("checkUpdates").addEventListener("click", checkForUpdates);
+    $("refreshSecurity").addEventListener("click", refreshSecuritySummary);
+    $("toggleLockdown").addEventListener("click", toggleSecurityLockdown);
+    $("rotateAdminToken").addEventListener("click", rotateAdminToken);
+    $("closeInvite").addEventListener("click", () => setInviteModal(false));
+    $("inviteModal").addEventListener("click", event => {
+      if (event.target === $("inviteModal")) setInviteModal(false);
+    });
+    $("confirmModal").addEventListener("click", event => {
+      if (event.target === $("confirmModal")) closeDeleteConfirm();
+    });
+    $("cancelDeleteTop").addEventListener("click", closeDeleteConfirm);
+    $("cancelDelete").addEventListener("click", closeDeleteConfirm);
+    $("confirmDelete").addEventListener("click", confirmDeleteTask);
+    $("confirmHardDelete").addEventListener("click", hardDeleteTask);
+    $("refreshButton").addEventListener("click", refreshAll);
+    $("refreshMessagesButton").addEventListener("click", refreshMessages);
+    $("deleteTask").addEventListener("click", () => deleteTask(currentTask()));
+    $("backButton").addEventListener("click", () => {
+      selectedTask = null;
+      renderChatHeader();
+      refreshMessages();
+    });
+    $("search").addEventListener("input", renderActiveView);
+
+    $("createTask").addEventListener("click", async () => {
+      $("createTask").disabled = true;
+      const participants = selectedParticipants();
+      try {
+        await api("/api/tasks", {
+          method: "POST",
+          body: JSON.stringify({
+            title: $("title").value,
+            text: $("text").value,
+            role: $("role").value,
+            priority: $("priority").value,
+            participants,
+            auto_mode: $("createAutoMode").value,
+            agent_policy: $("createAgentPolicy").value,
+            proactive_enabled: $("createProactive").checked,
+            message_limit: Number($("createMessageLimit").value || 40)
+          })
+        });
+        setDrawer(false);
+        await refreshAll();
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      } finally {
+        $("createTask").disabled = false;
+      }
+    });
+
+    $("saveSettings").addEventListener("click", saveGroupSettings);
+    $("createInvite").addEventListener("click", createInvite);
+    $("toggleInviteAdvanced").addEventListener("click", () => {
+      $("inviteAdvanced").classList.toggle("open");
+    });
+    document.querySelectorAll("[data-agent-kind]").forEach(button => {
+      button.addEventListener("click", () => {
+        const kind = button.dataset.agentKind;
+        $("inviteKind").value = kind;
+        $("inviteName").value = {hermes: "Hermes", openclaw: "OpenClaw", "claude-code": "Claude Code", codex: "Codex", other: "New Agent"}[kind] || "New Agent";
+        $("inviteMode").value = kind === "other" ? "mcp" : "client";
+        $("inviteAdvanced").classList.toggle("open", kind === "other");
+        document.querySelectorAll("[data-agent-kind]").forEach(item => item.classList.toggle("active", item === button));
+      });
+    });
+
+    $("sidebarResizer").addEventListener("pointerdown", event => {
+      if (window.innerWidth <= 860) return;
+      const startX = event.clientX;
+      const startWidth = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sidebar-width")) || 300;
+      document.body.classList.add("resizing-sidebar");
+      const move = moveEvent => {
+        const width = Math.min(380, Math.max(260, startWidth + moveEvent.clientX - startX));
+        document.documentElement.style.setProperty("--sidebar-width", `${width}px`);
+        localStorage.setItem("agentHubSidebarWidth", String(Math.round(width)));
+      };
+      const end = () => {
+        document.body.classList.remove("resizing-sidebar");
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", end);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", end);
+    });
+
+    $("composerResizer").addEventListener("pointerdown", event => {
+      const startY = event.clientY;
+      const composer = document.querySelector(".composer");
+      const startHeight = composer.getBoundingClientRect().height;
+      document.body.classList.add("resizing-composer");
+      const move = moveEvent => {
+        const maxHeight = Math.max(112, Math.min(280, window.innerHeight - 180));
+        const height = Math.min(maxHeight, Math.max(112, startHeight + startY - moveEvent.clientY));
+        document.documentElement.style.setProperty("--composer-height", `${height}px`);
+        localStorage.setItem("agentHubComposerHeight", String(Math.round(height)));
+      };
+      const end = () => {
+        document.body.classList.remove("resizing-composer");
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", end);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", end);
+    });
+
+    async function createInvite() {
+      $("createInvite").disabled = true;
+      try {
+        await ensureLocalToken();
+        const data = await api("/api/invites", {
+          method: "POST",
+          body: JSON.stringify({
+            platform: $("invitePlatform").value || "auto",
+            mode: $("inviteMode").value || "client",
+            agent_kind: $("inviteKind").value,
+            name_hint: $("inviteName").value || agentKindName($("inviteKind").value),
+            role: $("inviteRole").value || "agent",
+            target_room_id: $("inviteRoom").value || null
+          })
+        });
+        inviteSecrets.set(data.invite.id, data.invite);
+        renderInvitePreview(data.invite);
+        await refreshInvites();
+        await copyText(inviteAiText(data.invite), "邀请已生成并复制，可以直接发给 AI");
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      } finally {
+        $("createInvite").disabled = false;
+      }
+    }
+
+    async function saveGroupSettings() {
+      const task = currentTask();
+      if (!task) return;
+      $("saveSettings").disabled = true;
+      try {
+        await ensureLocalToken();
+        await api(`/api/tasks/${task.id}/settings`, {
+          method: "POST",
+          body: JSON.stringify({
+            auto_mode: $("settingAutoMode").value,
+            agent_policy: $("settingAgentPolicy").value,
+            proactive_enabled: $("settingProactive").checked,
+            message_limit: Number($("settingMessageLimit").value || 40),
+            social_daily_limit: $("settingSocialDaily").value || null,
+            social_turn_limit: $("settingSocialTurns").value || null
+          })
+        });
+        await refreshTasks();
+        setSettingsModal(false);
+        $("statusText").textContent = "群聊设置已保存";
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      } finally {
+        $("saveSettings").disabled = false;
+      }
+    }
+
+    async function deleteTask(task, options = {}) {
+      if (!task) return;
+      pendingDeleteTask = task;
+      if (options.hardOnly) {
+        $("confirmTitle").textContent = "彻底删除";
+        $("confirmCopy").textContent = `彻底删除已归档群聊「${task.title}」？这会同时删除消息、投递记录、待决策和 agent 会话，无法恢复。`;
+        $("confirmDelete").textContent = "恢复群聊";
+      } else {
+        $("confirmTitle").textContent = "移出列表";
+        $("confirmCopy").textContent = `把群聊「${task.title}」移出当前列表？消息记录会保留，可在“已归档”里恢复，彻底删除是二级操作。`;
+        $("confirmDelete").textContent = "移出列表";
+      }
+      $("confirmDelete").dataset.mode = options.hardOnly ? "restore" : "archive";
+      setModalState($("confirmModal"), true, $("cancelDelete"));
+    }
+
+    function closeDeleteConfirm() {
+      pendingDeleteTask = null;
+      $("confirmDelete").dataset.mode = "archive";
+      setModalState($("confirmModal"), false);
+    }
+
+    async function confirmDeleteTask() {
+      const task = pendingDeleteTask;
+      if (!task) return;
+      if ($("confirmDelete").dataset.mode === "restore") {
+        closeDeleteConfirm();
+        await restoreTask(task);
+        return;
+      }
+      $("confirmDelete").disabled = true;
+      try {
+        await ensureLocalToken();
+        await api(`/api/tasks/${task.id}/archive`, {method: "POST"});
+        closeDeleteConfirm();
+        if (selectedTask === task.id) selectedTask = null;
+        await refreshTasks();
+        if (!selectedTask && allTasks[0]) selectedTask = allTasks[0].id;
+        renderChatHeader();
+        await refreshMessages();
+        await refreshStatus();
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      } finally {
+        $("confirmDelete").disabled = false;
+      }
+    }
+
+    async function hardDeleteTask() {
+      const task = pendingDeleteTask;
+      if (!task) return;
+      $("confirmHardDelete").disabled = true;
+      try {
+        await ensureLocalToken();
+        await api(`/api/tasks/${task.id}`, {method: "DELETE"});
+        closeDeleteConfirm();
+        if (selectedTask === task.id) selectedTask = null;
+        await refreshTasks();
+        await refreshDecisions();
+        const sourceTasks = activeView === "archived" ? allArchivedTasks : allTasks;
+        if (!selectedTask && sourceTasks[0]) selectedTask = sourceTasks[0].id;
+        renderChatHeader();
+        await refreshMessages();
+        await refreshStatus();
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      } finally {
+        $("confirmHardDelete").disabled = false;
+      }
+    }
+
+    async function restoreTask(task) {
+      if (!task) return;
+      try {
+        await ensureLocalToken();
+        await api(`/api/tasks/${task.id}/restore`, {method: "POST"});
+        if (activeView === "archived" && selectedTask === task.id) selectedTask = null;
+        await refreshTasks();
+        await refreshStatus();
+        $("statusText").textContent = "群聊已恢复到会话列表";
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      }
+    }
+
+    async function resolveDecision(decisionId) {
+      try {
+        await ensureLocalToken();
+        await api(`/api/decisions/${decisionId}/resolve`, {method: "POST"});
+        await refreshDecisions();
+        await refreshStatus();
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      }
+    }
+
+    async function draftDecisionReply(decision) {
+      pendingDecisionReply = {id: decision.id, taskId: decision.taskId};
+      selectedTask = decision.taskId;
+      setActiveView("chats");
+      await refreshTasks();
+      await refreshMessages();
+      const input = $("chatInput");
+      input.value = `@${decision.agentId} 关于你刚才需要我决策的问题：`;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      $("statusText").textContent = "已生成回复草稿，发送后会自动标记已处理";
+    }
+
+    async function handleRelationshipAction(relationshipId, action, options = {}) {
+      if (action === "block" && !window.confirm("拉黑后，这两个 Agent 将停止私聊和互相投递。确定继续吗？")) return;
+      try {
+        await ensureLocalToken();
+        const data = await api(`/api/relationships/${relationshipId}/${action}`, {
+          method: "POST",
+          body: JSON.stringify(options.body || {})
+        });
+        await refreshDecisions();
+        await refreshTasks();
+        await refreshAgents();
+        await refreshStatus();
+        if (options.openChat && data.task_id) {
+          selectedTask = Number(data.task_id);
+          setActiveView("chats");
+          await refreshMessages();
+          $("statusText").textContent = "好友申请已允许，受控私聊已打开";
+          return;
+        }
+        renderActiveView();
+        $("statusText").textContent = action === "approve" ? "好友申请已允许" : action === "block" ? "Agent 关系已拉黑" : action === "quota" ? "单独配额已保存" : "好友申请已拒绝";
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      }
+    }
+
+    async function saveRelationshipQuota(relationshipId) {
+      const daily = document.querySelector(`[data-relationship-daily="${relationshipId}"]`)?.value || null;
+      const turns = document.querySelector(`[data-relationship-turn="${relationshipId}"]`)?.value || null;
+      return handleRelationshipAction(relationshipId, "quota", {
+        body: {daily_message_limit: daily, turn_limit: turns}
+      });
+    }
+
+    async function openDirectTask(taskId) {
+      selectedTask = Number(taskId);
+      setActiveView("chats");
+      await refreshTasks();
+      await refreshMessages();
+    }
+
+    async function handleMemoryCandidateAction(candidateId, action) {
+      try {
+        await ensureLocalToken();
+        await api(`/api/memory-candidates/${candidateId}/${action}`, {method: "POST"});
+        await refreshDecisions();
+        await refreshStatus();
+        setSocialModal(false);
+        $("statusText").textContent = action === "approve" ? "记忆已批准，仅在来源群聊可见" : "记忆候选已拒绝";
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      }
+    }
+
+    async function promoteMemory(memoryId) {
+      if (!window.confirm("提升后，其他 Agent 也可能在相关对话中读取这条记忆。确定提升为全 Hub 共享吗？")) return;
+      try {
+        await ensureLocalToken();
+        await api(`/api/memories/${memoryId}/promote`, {method: "POST"});
+        await refreshDecisions();
+        renderApprovedMemories();
+        $("statusText").textContent = "记忆已提升为全 Hub 共享";
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      }
+    }
+
+    async function saveSocialPolicy() {
+      try {
+        await ensureLocalToken();
+        const data = await api("/api/social-policy", {
+          method: "POST",
+          body: JSON.stringify({
+            daily_message_limit: Number($("socialDailyLimit").value || 50),
+            turn_limit: Number($("socialTurnLimit").value || 12)
+          })
+        });
+        socialPolicy = data.policy || socialPolicy;
+        $("statusText").textContent = "默认 Agent 交流配额已保存";
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      }
+    }
+
+    function formatBytes(value) {
+      const bytes = Number(value || 0);
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+      return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`;
+    }
+
+    function renderSecuritySummary() {
+      const data = securitySummaryData;
+      if (!data) return;
+      const locked = Boolean(data.state?.lockdown_enabled);
+      const disk = data.storage || {};
+      const warnings = (data.events_24h || []).reduce((sum, item) =>
+        sum + (["warning", "error", "critical"].includes(item.severity) ? Number(item.count || 0) : 0), 0);
+      $("securityConsole").classList.toggle("locked", locked);
+      $("securitySummary").innerHTML = `
+        <div>Hub 状态<strong>${locked ? "已锁定" : "正常运行"}</strong></div>
+        <div>Agent 接入面<strong>${data.network?.agent_plane_enabled ? "私网已启用" : "未对外监听"}</strong></div>
+        <div>磁盘使用<strong>${disk.used_percent == null ? "未知" : `${disk.used_percent}%${disk.warning ? " · 告警" : ""}`}</strong></div>
+        <div>24 小时异常<strong>${warnings} 条</strong></div>
+        <div>待投递<strong>${data.pending_deliveries || 0} 条</strong></div>
+        <div>日志与数据库<strong>${formatBytes(Number(disk.log_bytes || 0) + Number(disk.database_bytes || 0) + Number(disk.wal_bytes || 0))}</strong></div>
+      `;
+      $("securityEvents").innerHTML = (data.recent_events || []).slice(0, 8).map(item =>
+        `<div>${escapeHtml(item.severity)} · ${escapeHtml(item.event_type)} · ${escapeHtml(item.route || "系统")} · ${shortTime(item.created_at)}</div>`
+      ).join("") || "<div>没有近期安全异常</div>";
+      $("toggleLockdown").textContent = locked ? "解除锁定" : "一键锁定";
+      $("toggleLockdown").classList.toggle("danger", !locked);
+      refreshIcons($("securityConsole"));
+    }
+
+    async function refreshSecuritySummary() {
+      try {
+        securitySummaryData = await api("/api/security/summary");
+        renderSecuritySummary();
+      } catch (err) {
+        $("securitySummary").innerHTML = `<div>安全状态<strong>${escapeHtml(err.message)}</strong></div>`;
+      }
+    }
+
+    async function toggleSecurityLockdown() {
+      const currentlyLocked = Boolean(securitySummaryData?.state?.lockdown_enabled);
+      let reason = null;
+      if (!currentlyLocked) {
+        if (!window.confirm("锁定后会撤销所有当前管理会话、停止新邀请和 Agent 消息投递，但不会删除任何数据。确定继续吗？")) return;
+        reason = window.prompt("可选：填写锁定原因", "手动安全锁定") || "手动安全锁定";
+      } else if (!window.confirm("确定解除锁定并恢复 Agent 投递吗？")) {
+        return;
+      }
+      try {
+        const data = await api("/api/security/lockdown", {
+          method: "POST",
+          body: JSON.stringify({enabled: !currentlyLocked, reason})
+        });
+        securitySummaryData = {...(securitySummaryData || {}), state: data.state};
+        renderSecuritySummary();
+        if (!currentlyLocked) {
+          csrfToken = "";
+          $("statusText").textContent = "t聊已锁定；所有管理会话已撤销，请重新打开 App 后再解除";
+          setSocialModal(false);
+        } else {
+          $("statusText").textContent = "t聊已解除锁定，Agent 投递恢复";
+        }
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      }
+    }
+
+    async function checkForUpdates() {
+      const result = $("updateResult");
+      result.textContent = "正在检查...";
+      try {
+        const data = await api("/api/update-info");
+        if (data.update_available && data.release_url) {
+          result.innerHTML = `发现 ${escapeHtml(data.latest_version)}，当前为 ${escapeHtml(data.current_version)}。<a href="${escapeHtml(data.release_url)}" target="_blank" rel="noreferrer">打开发布页</a>`;
+        } else {
+          result.textContent = `当前版本 ${data.current_version || "未知"}，已是最新版本。`;
+        }
+      } catch (err) {
+        result.textContent = err.message;
+      }
+    }
+
+    async function rotateAdminToken() {
+      if (!window.confirm("只有所有旧 Agent 都完成独立凭据重新配对后才能轮换。轮换后旧管理 Token 会立即失效，确定继续吗？")) return;
+      try {
+        await ensureLocalToken();
+        const data = await api("/api/admin/rotate-token", {method: "POST"});
+        await refreshConnectInfo();
+        $("statusText").textContent = "管理凭据已安全轮换，当前本机会话保持有效";
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      }
+    }
+
+    async function repairAgent(agentId) {
+      try {
+        await ensureLocalToken();
+        const data = await api(`/api/agents/${agentId}/repair`, {method: "POST", body: "{}"});
+        await refreshAgents();
+        $("statusText").textContent = `${agentId}：${data.message || "已开始安全修复"}`;
+        setTimeout(refreshAll, 2500);
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      }
+    }
+
+    async function createPairingInvite(agentId) {
+      try {
+        await ensureLocalToken();
+        const data = await api(`/api/agents/${agentId}/pairing-invite`, {
+          method: "POST",
+          body: JSON.stringify({ttl_seconds: 1800})
+        });
+        inviteSecrets.set(data.invite.id, data.invite);
+        await refreshInvites();
+        await copyText(inviteAiText(data.invite), "重新配对邀请已复制；原联系人、群聊和历史消息不会改变");
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      }
+    }
+
+    function shellQuote(value) {
+      return String(value || "").replace(/"/g, '\\"');
+    }
+
+    function powershellOpenClawCommand(agentId = "openclaw-windows", name = "OpenClaw Windows") {
+      return `请在 t聊中为 ${name || agentId} 生成一次性邀请；页面不会生成或复制长期管理 Token。`;
+    }
+
+    function githubWindowsInstallCommand(agentId = "openclaw-windows", name = "OpenClaw Windows", restart = true) {
+      return powershellOpenClawCommand(agentId, name);
+    }
+
+    function windowsAgentStopCommand() {
+      return `powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\\.agent-hub\\stop-openclaw-agent.ps1"`;
+    }
+
+    function windowsAgentStartCommand() {
+      return `powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\\.agent-hub\\start-openclaw-agent.ps1"`;
+    }
+
+    function windowsAgentRestartCommand(agentId = "openclaw-windows", name = "OpenClaw Windows") {
+      return [
+        "# 只在对应 Windows 电脑执行；不会修改 Mac OpenClaw。",
+        windowsAgentStopCommand(),
+        windowsAgentStartCommand(),
+        "",
+        `# 如果脚本不存在，请在 t聊中为 ${name || agentId} 生成“重新配对”邀请。`
+      ].join("\n");
+    }
+
+    function githubUnixInstallCommand(agentId = "openclaw-unix", name = "OpenClaw Unix") {
+      return powershellOpenClawCommand(agentId, name);
+    }
+
+    function githubWindowsMcpInstallCommand(agentId = "openclaw-windows", name = "OpenClaw Windows", role = "backend") {
+      return `先用一次性邀请接入 ${name || agentId}，聊天正常后再从联系人详情点击“开启工具能力”。`;
+    }
+
+    function githubUnixMcpInstallCommand(agentId = "openclaw-unix", name = "OpenClaw Unix", role = "backend") {
+      return githubWindowsMcpInstallCommand(agentId, name, role);
+    }
+
+    function agentMcpInvitePrompt(agentId = "openclaw-windows", name = "OpenClaw Windows", role = "backend") {
+      return [
+        `请为已接入的 ${name || agentId} 开启 t聊 MCP 工具能力。`,
+        "先读取该联系人本机的 agenthub-mcp-config.json，只合并单独的 t聊（Agent Hub）条目。",
+        "修改前备份原配置，不覆盖其他 MCP、模型、技能、profile 或 workspace。",
+        "不要索取、复制或自行生成管理 Token；仅使用安装器已保存的设备凭据。"
+      ].join("\n");
+    }
+
+    function agentAiInvitePrompt(agentId = "openclaw-windows", name = "OpenClaw Windows", role = "backend") {
+      return [
+        `请在 t聊中为 ${name || agentId} 生成一次性接入或重新配对邀请。`,
+        "把邀请 URL 发给目标 AI，让它只执行邀请返回的、带 SHA256 校验的一行命令。",
+        "不要手填 Hub URL、管理 Token、Agent ID 或配置路径。"
+      ].join("\n");
+    }
+
+    function pythonAgentCommand(agentId = "windows-agent-01", name = "Windows Agent") {
+      return agentAiInvitePrompt(agentId, name);
+    }
+
+    function connectSummary(agentId = "openclaw-windows") {
+      return [
+        `Hub URL: ${connectInfo.primary_url || connectInfo.local_url || location.origin}`,
+        `Local URL: ${connectInfo.local_url || "http://127.0.0.1:8765"}`,
+        `LAN URLs: ${(connectInfo.lan_urls || []).join(", ") || "未检测到"}`,
+        `Agent ID: ${agentId}`,
+        "认证方式: 独立设备凭据（不会显示或复制）"
+      ].join("\n");
+    }
+
+    async function copyText(text, okMessage) {
+      try {
+        await navigator.clipboard.writeText(text);
+        $("statusText").textContent = okMessage;
+      } catch {
+        $("statusText").textContent = text;
+      }
+    }
+
+    async function copyConnectInfo(kind) {
+      await refreshConnectInfo();
+      if (kind === "windows-openclaw") {
+        return copyText(powershellOpenClawCommand(), "已复制 Windows OpenClaw 接入命令");
+      }
+      if (kind === "ai-invite") {
+        return copyText(agentAiInvitePrompt(), "已复制给 AI 的接入指令");
+      }
+      if (kind === "mcp-invite") {
+        return copyText(agentMcpInvitePrompt(), "已复制 MCP 接入指令");
+      }
+      if (kind === "github-windows") {
+        return copyText(githubWindowsInstallCommand(), "已复制 GitHub Windows 安装/重启命令");
+      }
+      if (kind === "mcp-windows") {
+        return copyText(githubWindowsMcpInstallCommand(), "已复制 Windows MCP 安装命令");
+      }
+      if (kind === "github-unix") {
+        return copyText(githubUnixInstallCommand(), "已复制 GitHub mac/Linux 安装命令");
+      }
+      if (kind === "mcp-unix") {
+        return copyText(githubUnixMcpInstallCommand(), "已复制 mac/Linux MCP 安装命令");
+      }
+      if (kind === "python-agent") {
+        return copyText(pythonAgentCommand(), "已复制 Python 示例接入命令");
+      }
+      return copyText(connectSummary(), "已复制无敏感信息的接入摘要");
+    }
+
+    async function copyAgentAiInvite(agentId) {
+      await refreshConnectInfo();
+      const agent = agentById(agentId);
+      const text = agentAiInvitePrompt(agent.id, agent.name || agent.id, agent.role || "backend");
+      return copyText(text, "已复制该 Agent 的 AI 接入指令");
+    }
+
+    async function copyAgentMcpInvite(agentId) {
+      await refreshConnectInfo();
+      const agent = agentById(agentId);
+      const text = agentMcpInvitePrompt(agent.id, agent.name || agent.id, agent.role || "backend");
+      return copyText(text, "已复制该 Agent 的 MCP 接入指令");
+    }
+
+    async function copyEnableToolsInstruction(agentId) {
+      const agent = agentById(agentId);
+      const windows = isWindowsAgent(agent);
+      const configPath = windows
+        ? `%USERPROFILE%\\.agent-hub\\${agent.id}\\agenthub-mcp-config.json`
+        : `~/.agent-hub/${agent.id}/agenthub-mcp-config.json`;
+      const text = [
+        "请给当前已经连接成功的 t聊联系人开启 MCP 工具能力。",
+        "聊天连接已经正常，不要停止、删除或重新安装现有连接器。",
+        "",
+        `读取本机文件：${configPath}`,
+        `只把其中 mcpServers.agenthub-${agent.id} 这一项结构化合并到当前 ${agent.agent_kind === "hermes" ? "Hermes profile" : agent.agent_kind === "claude-code" ? "Claude Code user scope" : agent.agent_kind === "codex" ? "Codex user scope" : "OpenClaw agent"} 的 MCP 配置。`,
+        "修改前先备份原配置；不要覆盖其他 MCP、模型、技能、profile、workspace 或系统设置。",
+        "合并后使用当前 Agent 自带的 MCP 测试/重载命令验证。若文件不存在或测试失败，保留聊天连接并告诉我具体原因，不要自行生成 Token。",
+        "",
+        "完成后只回复：工具是否出现、测试是否通过、修改了哪个配置文件。"
+      ].join("\n");
+      return copyText(text, "已复制开启工具能力指令");
+    }
+
+    async function copyAgentStopCommand(agentId) {
+      await refreshConnectInfo();
+      return copyText(windowsAgentStopCommand(), "已复制 Windows Agent 停止命令");
+    }
+
+    async function copyAgentRestartCommand(agentId) {
+      await refreshConnectInfo();
+      const agent = agentById(agentId);
+      const text = windowsAgentRestartCommand(agent.id, agent.name || agent.id);
+      return copyText(text, "已复制 Windows Agent 重启命令");
+    }
+
+    async function copyAgentDiagnostic(agentId) {
+      await refreshConnectInfo();
+      const agent = agentById(agentId);
+      const text = [
+        "t聊诊断报告",
+        `Hub URL: ${connectInfo.primary_url || connectInfo.local_url || location.origin}`,
+        `LAN URLs: ${(connectInfo.lan_urls || []).join(", ") || "未检测到"}`,
+        `Agent ID: ${agent.id}`,
+        `Name: ${agent.name || agent.id}`,
+        `Role: ${agent.role || "agent"}`,
+        `Status: ${agent.status || "offline"}`,
+        `Approval: ${agent.approval_status || "approved"}`,
+        `Enabled: ${agent.enabled === 0 ? "paused" : "enabled"}`,
+        `Platform: ${agent.platform || "unknown"}`,
+        `Connect mode: ${agent.connect_mode || "unknown"}`,
+        `Pending deliveries: ${agent.pending_deliveries || 0}`,
+        `Dead letters: ${agent.dead_letters || 0}`,
+        `Last seen: ${agent.last_seen_at || "never"}`,
+        `Advice: ${connectionAdvice(agent)}`,
+        "",
+        "安全说明：本报告不包含 Token。"
+      ].join("\n");
+      return copyText(text, "已复制诊断报告");
+    }
+
+    async function handleInviteAction(inviteId, action) {
+      try {
+        await ensureLocalToken();
+        const runtimeSelector = document.querySelector(`[data-runtime-invite="${inviteId}"]`);
+        const data = await api(`/api/invites/${inviteId}/${action}`, {
+          method: "POST",
+          body: JSON.stringify({runtime_instance: runtimeSelector?.value || null})
+        });
+        await refreshInvites();
+        await refreshAgents();
+        if (action === "approve" && data.joined_room) {
+          selectedTask = Number(data.joined_room);
+          setInviteModal(false);
+          setActiveView("chats");
+          await refreshTasks();
+          await refreshMessages();
+          $("statusText").textContent = "Agent 已允许，正在验证 CLI；通过后会自动开放聊天";
+          return;
+        }
+        $("statusText").textContent = action === "approve" ? "Agent 已允许，正在验证 CLI" : action === "reject" ? "Agent 已拒绝" : "邀请已撤销";
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      }
+    }
+
+    async function copyInviteSummary(inviteId) {
+      const invite = allInvites.find(item => item.id === inviteId);
+      if (!invite) return;
+      const text = [
+        "t聊邀请状态",
+        `ID: ${invite.id}`,
+        `Name: ${invite.name_hint}`,
+        `Role: ${invite.role}`,
+        `Platform: ${invite.platform}`,
+        `Mode: ${invite.mode}`,
+        `Status: ${invite.status}`,
+        `Claimed by: ${invite.claimed_by || "未使用"}`,
+        `Expires at: ${invite.expires_at}`,
+        "",
+        "如果需要重新发送可扫码/可读取的 invite URL，请重新生成一张邀请卡。"
+      ].join("\n");
+      return copyText(text, "已复制邀请状态");
+    }
+
+    async function copyAgentInfo(agentId) {
+      await refreshConnectInfo();
+      const agent = agentById(agentId);
+      const name = agent.name || agentId;
+      const text = [
+        connectSummary(agentId),
+        "",
+        "Windows OpenClaw:",
+        powershellOpenClawCommand(agentId, name),
+        "",
+        "Python 示例:",
+        pythonAgentCommand(agentId, name)
+      ].join("\n");
+      return copyText(text, "已复制该 agent 的接入信息");
+    }
+
+    async function toggleAgent(agentId, enabled) {
+      try {
+        await ensureLocalToken();
+        await api(`/api/agents/${agentId}/${enabled ? "resume" : "pause"}`, {method: "POST"});
+        await refreshStatus();
+        await refreshAgents();
+        renderAgentPanel();
+        $("statusText").textContent = enabled ? `${agentId} 已恢复接收` : `${agentId} 已暂停接收`;
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      }
+    }
+
+    async function renameAgent(agentId) {
+      const newName = prompt("请输入新名称", allAgents.find(a => a.id === agentId)?.name || agentId);
+      if (!newName || !newName.trim()) return;
+      try {
+        await ensureLocalToken();
+        await api(`/api/agents/${agentId}/name`, {method: "PATCH", body: JSON.stringify({name: newName.trim()})});
+        await refreshAgents();
+        $("statusText").textContent = `已改名为 ${newName.trim()}`;
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      }
+    }
+
+    async function deleteAgent(agentId) {
+      const name = allAgents.find(a => a.id === agentId)?.name || agentId;
+      if (!confirm(`确定删除 Agent「${name}」吗？\n此操作不可撤销。`)) return;
+      try {
+        await ensureLocalToken();
+        await api(`/api/agents/${agentId}/delete`, {method: "DELETE"});
+        await refreshAgents();
+        selectedAgentId = null;
+        renderActiveView();
+        $("statusText").textContent = `已删除 ${name}`;
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      }
+    }
+
+    async function pingAgent(agentId) {
+      try {
+        await ensureLocalToken();
+        await api(`/api/agents/${agentId}/ping`, {method: "POST"});
+        $("statusText").textContent = `${agentId} 轻量测试已发送，在线客户端会直接 pong 并补 ack`;
+        setTimeout(refreshAll, 2500);
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      }
+    }
+
+    async function handleDeadLetters(agentId, action) {
+      try {
+        await ensureLocalToken();
+        const data = await api(`/api/agents/${agentId}/dead-letter/${action}`, {method: "POST"});
+        await refreshStatus();
+        await refreshAgents();
+        renderAgentPanel();
+        $("statusText").textContent = action === "retry"
+          ? `${agentId} 已重试 ${data.count} 条死信`
+          : `${agentId} 已清理 ${data.count} 条死信`;
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      }
+    }
+
+    $("mentionAll").addEventListener("click", () => {
+      insertMention("all");
+    });
+    $("brainstormButton").addEventListener("click", () => {
+      const input = $("chatInput");
+      const task = currentTask();
+      const base = task ? `围绕「${task.title}」` : "围绕当前问题";
+      input.value = `@all ${base}进入项目组协作模式：请先判断并认领自己擅长的部分，能决断的直接推进；遇到不确定先 @其他 agent 交叉验证，只有需要我拍板时再 @user。`;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      hideMentionMenu();
+      updateComposerState();
+    });
+
+    $("sendChat").addEventListener("click", sendChat);
+    $("chatInput").addEventListener("keydown", (event) => {
+      if ($("mentionMenu").classList.contains("open")) {
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          mentionIndex = Math.min(mentionIndex + 1, mentionOptions.length - 1);
+          renderMentionMenu();
+          return;
+        }
+        if (event.key === "ArrowUp") {
+          event.preventDefault();
+          mentionIndex = Math.max(mentionIndex - 1, 0);
+          renderMentionMenu();
+          return;
+        }
+        if (event.key === "Enter") {
+          event.preventDefault();
+          if (mentionOptions[mentionIndex]) insertMention(mentionOptions[mentionIndex].id);
+          return;
+        }
+        if (event.key === "Escape") {
+          hideMentionMenu();
+          return;
+        }
+      }
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        sendChat();
+      }
+    });
+    $("chatInput").addEventListener("input", () => {
+      updateMentionMenu();
+      updateComposerState();
+    });
+    $("chatInput").addEventListener("click", updateMentionMenu);
+    document.addEventListener("keydown", event => {
+      const modal = activeModal();
+      if (event.key === "Tab" && modal) {
+        trapModalFocus(event, modal);
+        return;
+      }
+      if (event.key !== "Escape") return;
+      if ($("confirmModal").classList.contains("open")) closeDeleteConfirm();
+      else if ($("inviteModal").classList.contains("open")) setInviteModal(false);
+      else if ($("socialModal").classList.contains("open")) setSocialModal(false);
+      else if ($("settingsModal").classList.contains("open")) setSettingsModal(false);
+      else if ($("drawer").classList.contains("open")) setDrawer(false);
+      else hideMentionMenu();
+    });
+    document.addEventListener("click", event => {
+      if (!$("mentionMenu").contains(event.target) && event.target !== $("chatInput") && event.target !== $("mentionAll")) {
+        hideMentionMenu();
+      }
+    });
+
+    function currentMentionToken() {
+      const input = $("chatInput");
+      const caret = input.selectionStart || 0;
+      const before = input.value.slice(0, caret);
+      const match = before.match(/(?:^|\s)@([A-Za-z0-9_.-]*)$/);
+      if (!match) return null;
+      return {query: match[1].toLowerCase(), start: caret - match[1].length - 1, end: caret};
+    }
+
+    function updateMentionMenu() {
+      const token = currentMentionToken();
+      if (!token) {
+        hideMentionMenu();
+        return;
+      }
+      const query = token.query;
+      mentionOptions = mentionMembers().filter(agent => {
+        const label = agent.label || agent.id;
+        return agent.id.toLowerCase().includes(query) || label.toLowerCase().includes(query);
+      });
+      mentionIndex = 0;
+      if (!mentionOptions.length) {
+        hideMentionMenu();
+        return;
+      }
+      renderMentionMenu();
+      positionMentionMenu();
+    }
+
+    function renderMentionMenu() {
+      const menu = $("mentionMenu");
+      menu.innerHTML = mentionOptions.map((agent, index) => `
+        <div class="mention-option ${index === mentionIndex ? "active" : ""}" data-mention="${escapeHtml(agent.id)}">
+          <span class="member-avatar">${agent.id === "all" ? "ALL" : initials(agent.id)}</span>
+          <span class="member-name">@${escapeHtml(agent.id)}${agent.id === "all" ? " · 所有成员" : " · " + escapeHtml(agent.name || agent.id)}</span>
+          <span class="member-status">${agent.id === "all" ? "群发" : `${escapeHtml(agent.role || "agent")} · ${agent.status === "online" ? "在线" : "离线"}`}</span>
+        </div>
+      `).join("");
+      menu.classList.add("open");
+      menu.querySelectorAll("[data-mention]").forEach(el => {
+        el.addEventListener("mousedown", event => {
+          event.preventDefault();
+          insertMention(el.dataset.mention);
+        });
+      });
+    }
+
+    function positionMentionMenu() {
+      const inputRect = $("chatInput").getBoundingClientRect();
+      const menu = $("mentionMenu");
+      menu.style.left = `${inputRect.left}px`;
+      menu.style.top = `${Math.max(12, inputRect.top - menu.offsetHeight - 8)}px`;
+    }
+
+    function hideMentionMenu() {
+      $("mentionMenu").classList.remove("open");
+      mentionOptions = [];
+      mentionIndex = 0;
+    }
+
+    function insertMention(id) {
+      const input = $("chatInput");
+      const token = currentMentionToken();
+      const mention = `@${id} `;
+      if (token) {
+        input.value = input.value.slice(0, token.start) + mention + input.value.slice(token.end);
+        input.setSelectionRange(token.start + mention.length, token.start + mention.length);
+      } else {
+        const prefix = input.value && !input.value.endsWith(" ") ? " " : "";
+        input.value = input.value + prefix + mention;
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+      input.focus();
+      hideMentionMenu();
+      updateComposerState();
+    }
+
+    function updateComposerState() {
+      const ready = Boolean(currentTask() && $("chatInput").value.trim());
+      $("sendChat").classList.toggle("ready", ready);
+      $("sendChat").disabled = !ready;
+    }
+
+    async function sendChat() {
+      const task = currentTask();
+      const content = $("chatInput").value.trim();
+      if (!task || !content) return;
+      try {
+        await ensureLocalToken();
+        await api(`/api/chat/${task.id}/send`, {
+          method: "POST",
+          body: JSON.stringify({sender: "user", content})
+        });
+        $("chatInput").value = "";
+        updateComposerState();
+        if (pendingDecisionReply && pendingDecisionReply.taskId === task.id) {
+          await api(`/api/decisions/${pendingDecisionReply.id}/resolve`, {method: "POST"});
+          pendingDecisionReply = null;
+          await refreshDecisions();
+          await refreshStatus();
+        }
+        await refreshMessages();
+      } catch (err) {
+        $("statusText").textContent = err.message;
+      }
+    }
+
+    refreshIcons();
+    updateComposerState();
+
+    // ── 回到底部按钮 ─────────────────────────────────────────
+    const messagesEl = $("messages");
+    const scrollBottomBtn = $("scrollBottomBtn");
+
+    function updateScrollBottomBtn() {
+      if (!messagesEl) return;
+      const distFromBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight;
+      scrollBottomBtn.style.display = distFromBottom > 300 ? "" : "none";
+    }
+    messagesEl.addEventListener("scroll", updateScrollBottomBtn, {passive: true});
+
+    scrollBottomBtn.addEventListener("click", () => {
+      messagesEl.scrollTo({top: messagesEl.scrollHeight, behavior: "smooth"});
+    });
+
+    // 监听 DOM 变化以更新按钮状态（新消息到达时）
+    const scrollBtnObserver = new MutationObserver(() => { requestAnimationFrame(updateScrollBottomBtn); });
+    scrollBtnObserver.observe(messagesEl, { childList: true, subtree: false });
+
+    // 窗口大小变化时也更新按钮状态
+    window.addEventListener("resize", updateScrollBottomBtn, {passive: true});
+
+    // ── 聊天背景功能 ─────────────────────────────────────────
+    const bgColors = [
+      "#f5f5f5", "#F5F0E8", "#E8F5E9", "#E3F2FD", "#FCE4EC",
+      "#FFF3E0", "#F3E5F5", "#EFEBE9", "#ECEFF1",
+      "#1A1A2E", "#16213E", "#0F3460", "#2D2424", "#1B1B2F", "#000000"
+    ];
+    const bgGradients = [
+      ["#667eea", "#764ba2"], ["#f093fb", "#f5576c"], ["#4facfe", "#00f2fe"],
+      ["#43e97b", "#38f9d7"], ["#fa709a", "#fee140"], ["#a18cd1", "#fbc2eb"],
+      ["#0c3483", "#a2b6df"], ["#1a1a2e", "#16213e"], ["#0f0c29", "#302b63"]
+    ];
+
+    function loadBgSetting() {
+      try {
+        return JSON.parse(localStorage.getItem("tliao_chat_bg") || "null");
+      } catch { return null; }
+    }
+    function saveBgSetting(setting) {
+      if (setting) localStorage.setItem("tliao_chat_bg", JSON.stringify(setting));
+      else localStorage.removeItem("tliao_chat_bg");
+    }
+    function applyBgSetting(setting) {
+      const msgs = $("messages");
+      if (!msgs) return;
+
+      // 重置
+      msgs.style.background = "";
+      msgs.style.backgroundImage = "";
+      msgs.style.backgroundSize = "";
+      msgs.style.backgroundPosition = "";
+      msgs.style.backgroundRepeat = "";
+      msgs.style.backgroundAttachment = "";
+      msgs.style.backgroundColor = "";
+
+      if (!setting || setting.type === "default") return;
+
+      if (setting.type === "color") {
+        msgs.style.backgroundColor = setting.value;
+      } else if (setting.type === "gradient") {
+        msgs.style.backgroundImage = `linear-gradient(135deg, ${setting.start}, ${setting.end})`;
+      } else if (setting.type === "image") {
+        msgs.style.backgroundImage = `url('${setting.value}')`;
+        msgs.style.backgroundSize = "cover";
+        msgs.style.backgroundPosition = "center";
+        msgs.style.backgroundRepeat = "no-repeat";
+        msgs.style.backgroundAttachment = "fixed";
+      }
+    }
+    applyBgSetting(loadBgSetting());
+
+    function renderBgPicker() {
+      const current = loadBgSetting();
+      let colorHtml = `<div class="bg-chip default ${!current || current.type==="default"?"active":""}" data-bg-type="default" title="默认"></div>`;
+      bgColors.forEach(c => {
+        colorHtml += `<div class="bg-chip ${current&&current.type==="color"&&current.value===c?"active":""}" data-bg-type="color" data-bg-value="${c}" style="background:${c}" title="${c}"></div>`;
+      });
+      $("bgColorGrid").innerHTML = colorHtml;
+
+      let gradHtml = "";
+      bgGradients.forEach(g => {
+        const key = `${g[0]}|${g[1]}`;
+        const isActive = current && current.type === "gradient" && current.start === g[0] && current.end === g[1];
+        gradHtml += `<div class="bg-chip ${isActive?"active":""}" data-bg-type="gradient" data-bg-start="${g[0]}" data-bg-end="${g[1]}" style="background:linear-gradient(135deg,${g[0]},${g[1]})"></div>`;
+      });
+      $("bgGradientGrid").innerHTML = gradHtml;
+
+      document.querySelectorAll("#bgColorGrid .bg-chip, #bgGradientGrid .bg-chip").forEach(chip => {
+        chip.addEventListener("click", () => {
+          const type = chip.dataset.bgType;
+          if (type === "default") { saveBgSetting(null); applyBgSetting(null); }
+          else if (type === "color") { const s = {type, value: chip.dataset.bgValue}; saveBgSetting(s); applyBgSetting(s); }
+          else if (type === "gradient") { const s = {type, start: chip.dataset.bgStart, end: chip.dataset.bgEnd}; saveBgSetting(s); applyBgSetting(s); }
+          setModalState($("backgroundModal"), false);
+        });
+      });
+      refreshIcons($("backgroundModal"));
+    }
+
+    $("chatBackgroundBtn").addEventListener("click", () => {
+      renderBgPicker();
+      setModalState($("backgroundModal"), true, $("bgColorGrid"));
+    });
+    $("closeBgModal").addEventListener("click", () => setModalState($("backgroundModal"), false));
+
+    // 本地图片上传 — 直接监听 file input 的 change 事件
+    $("localBgFileInput").addEventListener("change", () => {
+      const file = $("localBgFileInput").files[0];
+      if (!file) return;
+      if (!file.type.startsWith("image/")) { alert("请选择图片文件"); return; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        $("bgImageUrl").value = file.name;
+        const setting = {type: "image", value: reader.result};
+        saveBgSetting(setting);
+        applyBgSetting(setting);
+        setModalState($("backgroundModal"), false);
+      };
+      reader.readAsDataURL(file);
+    });
+
+    $("applyBgImage").addEventListener("click", () => {
+      const url = $("bgImageUrl").value.trim();
+      if (!url) return;
+      const setting = {type: "image", value: url};
+      saveBgSetting(setting);
+      applyBgSetting(setting);
+      setModalState($("backgroundModal"), false);
+    });
+    $("resetBg").addEventListener("click", () => {
+      saveBgSetting(null);
+      applyBgSetting(null);
+      setModalState($("backgroundModal"), false);
+    });
+
+    setActiveView(activeView);
+  </script>
+</body>
+</html>

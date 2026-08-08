@@ -37,6 +37,10 @@ https://github.com/2161825991-dot/tliao-desktop-private
 server.py              Hub API、SQLite、事件和权限
 desktop/src/           React 桌面界面
 desktop/src-tauri/     Tauri/Rust 壳和 Hub Supervisor
+mobile/                React Native + Expo Prebuild 手机版工程
+relay/                 FastAPI 密文 Relay 服务
+protocol/              手机、Relay、Hub共享 JSON Schema
+docs/mobile/           手机架构、安全、部署、商店和实施状态
 AgentHubSecretStore.m  macOS Keychain 固定身份助手
 tests/                 Hub、安全和产品化测试
 tools/                 QA、扫描和构建辅助工具
@@ -66,6 +70,21 @@ Windows 端不能复制 macOS 的 `.app`、DMG 或 Sidecar 二进制直接运行
 
 交接资料涵盖架构、接口、安全边界、Windows 平台实现、构建打包、使用方法、
 测试矩阵和发布门禁。Windows 首版目标限定为 Windows 10/11 x64。
+
+## 手机版开发
+
+手机版采用 React Native + Expo Prebuild，云端采用 FastAPI + PostgreSQL +
+Redis，桌面 Hub 通过主动出站WSS连接 Relay。当前已完成协议、Relay基础、手机UI
+壳和桌面Relay数据库基础，但原生端到端加密、桌面真实WSS、邮件/推送和真机发布仍是
+阻塞项，不能标记为已上线。
+
+- [手机版入口](docs/mobile/README.md)
+- [协议 v1](docs/mobile/PROTOCOL_V1.md)
+- [当前实施状态](docs/mobile/IMPLEMENTATION_STATUS.md)
+
+```bash
+./tools/check_mobile_stack.sh
+```
 
 ## 验证
 

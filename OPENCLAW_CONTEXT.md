@@ -154,3 +154,15 @@ t聊是微信式多 Agent 桌面 App：普通用户通过一次性邀请添加 O
 5. 在没有项目目录和系统 Python 的另一台 Apple Silicon Mac 上安装 DMG，确认首次导入与端口冲突提示。
 
 这些需要对应硬件，不能在当前 Mac 上伪造；可直接按 GitHub 中 `WINDOWS_E2E_ACCEPTANCE.md` 执行。
+
+## 2026-08-08 手机版工程检查点
+
+- 新增 `mobile/` React Native + Expo Prebuild 工程、`relay/` FastAPI密文Relay、
+  `protocol/` 共享Schema和 `docs/mobile/` 工程文档。
+- 首配对改为临时Hub自签名身份 → 已登录手机认领 → 桌面6位码确认；首次配对不再错误依赖Hub用户Token。
+- WSS 使用连接内一次性Ed25519挑战，不在URL传Access Token；验证码、Token、密文正文均不进入日志。
+- 桌面Hub新增Relay Outbox/Inbox/游标/设备/命令去重数据基础，Relay默认关闭；尚未接真实WSS Transport和端到端加密。
+- 移动端缺原生libsodium/SQLCipher时严格失败关闭，聊天明文不会发往云端；当前是可验证工程壳，不是真实聊天成品。
+- 验证：Relay 9/9、移动端3/3、Expo依赖检查通过、iOS/Android Hermes Bundle导出通过；生成原生目录后Expo Doctor 19/20，唯一失败是系统缺CocoaPods；完整Hub 57/57。
+- 外部/发布阻塞：CocoaPods、Android JDK/SDK、SES/APNs/个推、腾讯云环境、备案域名、商店账号，以及npm审计中的7中危/14高危上游构建链告警。
+- 详细边界见 `docs/mobile/IMPLEMENTATION_STATUS.md`，统一检查入口为 `tools/check_mobile_stack.sh`。

@@ -1,0 +1,73 @@
+# t聊手机版实施状态
+
+更新时间：2026-08-08
+结论：已完成可验证的 Phase 0 和部分 Phase 1/2 工程基础，**不可发布、不可宣称真实聊天闭环完成**。
+
+## 已完成
+
+### 共享协议与安全边界
+
+- 冻结 Relay Envelope v1、API 错误格式、游标、7天密文保留和远程命令白名单。
+- 明确 Ed25519、X25519、HKDF-SHA256、XChaCha20-Poly1305 的职责。
+- 首配对不要求尚不存在的 Hub 账号令牌：Hub 先提交自签名临时身份，手机登录后扫码认领，桌面核对6位码并用设备签名确认。
+- WSS 不在 URL 中携带 Access Token。连接建立后使用10秒有效的一次性随机挑战和设备 Ed25519 签名认证。
+
+### 云端 Relay 基础
+
+- FastAPI、SQLAlchemy、Alembic、PostgreSQL/Redis 生产形态和本地 SQLite 测试形态。
+- 邮箱验证码单次使用和限流、15分钟 Access Token、30天轮换 Refresh Token及重用检测。
+- 账号、工作区、设备、配对、密文信封、幂等记录、推送令牌数据模型。
+- 请求 ID、Idempotency-Key、设备计数器、请求签名、信封签名、重复/冲突拒绝。
+- `/v1` 账号、配对、设备、Bootstrap、Event、房间路由、消息路由、Agent路由、Hub ACK和两个WSS入口。
+- Relay 只存 `ciphertext` 与路由元数据；开发邮件日志也不记录验证码。
+- 生产配置强制 PostgreSQL、Redis、强随机密钥和 HTTPS 公网地址。
+- 9项 Relay 自动化测试通过。
+
+### 手机端工程壳
+
+- React Native、Expo Prebuild、TypeScript、Expo Router、TanStack Query和Zustand工程。
+- 邮箱验证码页面、扫码/手动解析配对页、会话页、聊天页、Agent页和设置页。
+- Refresh Token 使用 SecureStore；请求超时、401单次刷新、幂等编号和异步取消基础。
+- 配对二维码严格校验字段、HTTPS和过期时间。
+- 原生加密模块不存在时，所有聊天/会话/Agent正文操作均以 `native_crypto_required` 失败关闭，网络请求不会发送明文。
+- Expo Prebuild 可生成 iOS/Android 原生目录；生成目录不提交，由相同锁文件重复生成。
+- iOS和Android生产Hermes Bundle均已成功导出；扫描未发现 `.ts/.tsx/.jsx/.map`、本机绝对路径或私钥标记。
+- TypeScript、3项移动端单测和Expo依赖检查通过；生成原生目录后Expo Doctor为19/20，唯一失败是系统未安装CocoaPods。
+
+### 桌面 Hub 数据基础
+
+- 新增 Relay 配置、身份、Outbox、Inbox、游标、已配对手机与命令去重表。
+- 本地业务 Event 与预加密 Relay Outbox 可共享同一 SQLite 事务。
+- 入站信封去重/冲突、单调游标和远程命令白名单已有测试。
+- 原有 Hub 加新增协议/Relay测试共通过完整回归。
+
+## 尚未完成（发布阻塞）
+
+1. 手机原生 libsodium 模块：设备密钥生成、X25519、HKDF、XChaCha20-Poly1305、Ed25519签名及WSS挑战签名。
+2. SQLCipher 本地缓存、密钥轮换、设备撤销后的密钥停止分发和安全删除。
+3. 桌面 Hub Relay Transport：真实出站WSS、自动重连、Outbox投递、ACK、加解密、配对二维码和设置页。
+4. Relay到桌面再到真实Agent的端到端命令转换；当前桌面只有持久化适配基础。
+5. 腾讯云 SES 邮件 Provider、APNs、个推及华为/小米/OPPO/vivo厂商推送 Worker。
+6. 腾讯云正式部署、备案域名、CLB/KMS/CLS、备份恢复和多节点压测。
+7. iOS CocoaPods、Xcode签名和真机包；当前机器缺少可用 CocoaPods。
+8. Android JDK/SDK、Gradle签名、R8、厂商推送SDK和真机包；当前机器缺少 Java 工具链。
+9. 当前 Expo/React Native 依赖审计仍报告7个中危、14个高危上游/构建链告警；不能执行会降级框架的 `npm audit fix --force`，须等待兼容修复或完成逐项安全评估。
+10. 国内隐私政策、用户协议、公司主体、开发者账号、商店素材、72小时稳定性与真实弱网验收。
+
+## 当前可做什么
+
+- 评审协议、威胁模型、API和数据库模型。
+- 本地运行 Relay 自动化测试。
+- 预览手机UI、验证登录请求和二维码格式。
+- 由移动端、云端、桌面端三条工作流在固定契约上继续开发。
+
+当前不能做：在真机上通过外网与真实Agent安全聊天、接收正式推送或提交应用商店。
+
+## 验证命令
+
+```bash
+./tools/check_mobile_stack.sh
+./tools/check_mobile_stack.sh --full
+```
+
+`--full` 会额外运行完整 Hub 回归和 Expo Doctor。CocoaPods/JDK 等系统工具缺失会作为环境阻塞明确失败，不得被误报为通过。

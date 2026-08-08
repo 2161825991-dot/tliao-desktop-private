@@ -1,0 +1,16 @@
+.expo/
+.env
+.env.*
+!.env.example
+android/
+ios/
+node_modules/
+dist/
+coverage/
+*.jks
+*.keystore
+*.mobileprovision
+*.p8
+*.p12
+*.pem
+*.map

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+cd "$ROOT_DIR/relay"
+.venv/bin/pytest -q
+.venv/bin/pip check
+
+cd "$ROOT_DIR/mobile"
+npm run typecheck
+npm test
+npx expo install --check
+
+cd "$ROOT_DIR"
+build/runtime-venv/bin/python -m unittest \
+  tests.test_mobile_protocol_contract \
+  tests.test_relay_adapter
+build/runtime-venv/bin/python -m py_compile server.py agenthub_relay.py
+git diff --check
+
+if [[ "${1:-}" == "--full" ]]; then
+  build/runtime-venv/bin/python -m unittest discover -s tests -q
+  cd "$ROOT_DIR/mobile"
+  npx expo-doctor
+fi

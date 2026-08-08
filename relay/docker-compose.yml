@@ -1,0 +1,63 @@
+services:
+  api:
+    build: .
+    environment:
+      TLIAO_ENV: production
+      TLIAO_DATABASE_URL: postgresql+psycopg://relay:${TLIAO_POSTGRES_PASSWORD:?set TLIAO_POSTGRES_PASSWORD}@postgres:5432/relay
+      TLIAO_REDIS_URL: redis://redis:6379/0
+      TLIAO_PUBLIC_URL: ${TLIAO_PUBLIC_URL:?set TLIAO_PUBLIC_URL to the public HTTPS origin}
+      TLIAO_JWT_SECRET: ${TLIAO_JWT_SECRET:?set TLIAO_JWT_SECRET}
+      TLIAO_CODE_PEPPER: ${TLIAO_CODE_PEPPER:?set TLIAO_CODE_PEPPER}
+      TLIAO_PUSH_SECRET: ${TLIAO_PUSH_SECRET:?set TLIAO_PUSH_SECRET}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8080"
+  worker:
+    build: .
+    environment:
+      TLIAO_ENV: production
+      TLIAO_DATABASE_URL: postgresql+psycopg://relay:${TLIAO_POSTGRES_PASSWORD:?set TLIAO_POSTGRES_PASSWORD}@postgres:5432/relay
+      TLIAO_REDIS_URL: redis://redis:6379/0
+      TLIAO_JWT_SECRET: ${TLIAO_JWT_SECRET:?set TLIAO_JWT_SECRET}
+      TLIAO_CODE_PEPPER: ${TLIAO_CODE_PEPPER:?set TLIAO_CODE_PEPPER}
+      TLIAO_PUSH_SECRET: ${TLIAO_PUSH_SECRET:?set TLIAO_PUSH_SECRET}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: ["python", "-m", "app.cleanup", "--loop"]
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: relay
+      POSTGRES_USER: relay
+      POSTGRES_PASSWORD: ${TLIAO_POSTGRES_PASSWORD:?set TLIAO_POSTGRES_PASSWORD}
+    volumes:
+      - relay-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relay"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - relay-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  relay-postgres:
+  relay-redis:

@@ -109,6 +109,11 @@ from agenthub_license import (
     send_heartbeat,
     LICENSE_CHECK_INTERVAL_SECONDS,
 )
+from agenthub_relay import (
+    RelayConfig,
+    ensure_relay_schema,
+    stage_outbound_envelope,
+)
 
 try:
     import uvicorn
@@ -169,6 +174,7 @@ APP_VERSION = str(
     DESKTOP_BOOTSTRAP.get("hub_version")
     or os.environ.get("AGENT_HUB_VERSION", "2.0.0")
 )
+RELAY_CONFIG = RelayConfig.from_environment()
 SECURITY_PROFILE = os.environ.get("AGENT_HUB_SECURITY_PROFILE", "private").strip().lower()
 SECURITY_EVENT_RETENTION_DAYS = int(os.environ.get("HUB_SECURITY_EVENT_RETENTION_DAYS", "90"))
 RUNTIME_EVENT_RETENTION_DAYS = int(os.environ.get("HUB_RUNTIME_EVENT_RETENTION_DAYS", "14"))
@@ -1605,6 +1611,7 @@ def init_db():
             );
             """
         )
+        ensure_relay_schema(conn)
         message_columns = [row["name"] for row in conn.execute("PRAGMA table_info(messages)").fetchall()]
         if "conversation_id" not in message_columns:
             conn.execute("ALTER TABLE messages ADD COLUMN conversation_id TEXT")
@@ -1882,6 +1889,21 @@ def emit_event(conn, event_type, payload, task_id=None):
         (task_id, event_type, json.dumps(payload, ensure_ascii=False), created_at),
     )
     return conn.execute("SELECT last_insert_rowid() AS seq").fetchone()["seq"]
+
+
+def emit_event_with_relay_outbox(conn, event_type, payload, task_id=None, relay_envelope=None):
+    """Atomically stage a pre-encrypted Relay envelope with a local event.
+
+    The helper intentionally does not encrypt, sign, connect, or commit.  Its
+    caller owns the surrounding SQLite transaction.  Relay is opt-in and an
+    absent/disabled configuration leaves existing local event behavior intact.
+    """
+
+    event_seq = emit_event(conn, event_type, payload, task_id=task_id)
+    queued = False
+    if RELAY_CONFIG.enabled and relay_envelope is not None:
+        queued = stage_outbound_envelope(conn, relay_envelope, event_seq=event_seq)
+    return {"event_seq": event_seq, "relay_queued": queued}
 
 
 def future_iso(seconds):

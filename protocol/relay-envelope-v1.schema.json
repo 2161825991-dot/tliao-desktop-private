@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tliao.local/schema/relay-envelope-v1.json",
+  "title": "t聊 Relay Envelope v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "envelope_id",
+    "workspace_id",
+    "sender_device_id",
+    "recipient_device_id",
+    "device_counter",
+    "kind",
+    "key_id",
+    "nonce",
+    "ciphertext",
+    "signature",
+    "created_at",
+    "expires_at"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "envelope_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "workspace_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "sender_device_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "recipient_device_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "device_counter": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "kind": {
+      "enum": [
+        "command",
+        "event",
+        "snapshot"
+      ]
+    },
+    "key_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "nonce": {
+      "type": "string",
+      "minLength": 16,
+      "maxLength": 128,
+      "contentEncoding": "base64"
+    },
+    "ciphertext": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2097152,
+      "contentEncoding": "base64"
+    },
+    "signature": {
+      "type": "string",
+      "minLength": 32,
+      "maxLength": 512,
+      "contentEncoding": "base64"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "relay_seq": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

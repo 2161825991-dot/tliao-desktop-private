@@ -166,3 +166,10 @@ t聊是微信式多 Agent 桌面 App：普通用户通过一次性邀请添加 O
 - 验证：Relay 9/9、移动端3/3、Expo依赖检查通过、iOS/Android Hermes Bundle导出通过；生成原生目录后Expo Doctor 19/20，唯一失败是系统缺CocoaPods；完整Hub 57/57。
 - 外部/发布阻塞：CocoaPods、Android JDK/SDK、SES/APNs/个推、腾讯云环境、备案域名、商店账号，以及npm审计中的7中危/14高危上游构建链告警。
 - 详细边界见 `docs/mobile/IMPLEMENTATION_STATUS.md`，统一检查入口为 `tools/check_mobile_stack.sh`。
+
+## GitHub 持久化约束
+
+- 用户要求每轮代码或文档工作完成后都推送到私有 GitHub 仓库，防止本地工作丢失。
+- 固定流程：运行相关测试与敏感信息扫描 → 提交 → 先同步远端 → 普通推送 → 报告分支和提交号。
+- 禁止用 force push 覆盖其他电脑或 Agent 已经推送的提交；发现分叉时先检查差异并安全 rebase/merge。
+- 数据库、日志、Token、私钥、真实邀请、用户聊天内容、虚拟环境、`node_modules`和本机构建缓存不得进入仓库。

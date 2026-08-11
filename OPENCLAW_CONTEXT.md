@@ -200,3 +200,21 @@ t聊是微信式多 Agent 桌面 App：普通用户通过一次性邀请添加 O
   iOS、Android、桌面、Relay和共享Schema同步更新。
 - 自动化代码链路已通，但真机成品仍受SQLCipher、Android许可/实编、完整Xcode/
   CocoaPods及真实Connector设备联调阻塞，不能对外标为完成。
+
+## 2026-08-11 手机SQLCipher持久化检查点
+
+- iOS/Android新增固定`TliaoEncryptedCache`原生白名单模块和SQLCipher 4.17.0依赖；
+  iOS密钥进入ThisDeviceOnly Keychain，Android密钥由Keystore包裹并存于禁止备份边界。
+- 手机缓存不再是纯内存接线：游标和会话/消息/Agent投影同一加密事务保存，写入失败
+  回滚内存游标，冷启动从加密缓存恢复后继续密文补拉；缺模块时失败关闭。
+- 新增持久化恢复和失败回滚测试；正式验收仍需接受Android许可实编、
+  安装完整Xcode/CocoaPods实编，并在真机检查数据库头、错密钥拒绝及重启恢复。
+
+## 2026-08-11 双端自动聊天队列检查点
+
+- iOS/Android共用的TypeScript层已把待发正文、幂等编号和状态落入SQLCipher原生模块；
+  进程重启恢复、写盘失败回滚、`sending`恢复和Relay已接受消息不重复发送已有测试。
+- 全局2秒同步循环会自动补拉密文事件、发送加密队列、读取Hub结果并更新聊天状态，
+  不要求用户停留在聊天页。失败/过期后的显式重试使用新操作编号，避免旧幂等结果锁死。
+- 当前移动端26项、Relay 17项及共享/桌面29项门禁通过；下一步是原生实编、真机数据库
+  验收和真实Connector联调。GitHub远端仍需确认网络恢复后推送本地待提交里程碑。

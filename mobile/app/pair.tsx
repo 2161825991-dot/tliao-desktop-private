@@ -101,10 +101,15 @@ export default function PairScreen() {
   useEffect(() => {
     if (!isActive || !workspace || activated.current) return;
     activated.current = true;
-    activateMobileSync(workspace);
-    void syncMobileData().catch((cause) => {
-      setError(cause instanceof Error ? cause.message : "首次同步失败");
-    });
+    void activateMobileSync(workspace)
+      .then((result) => {
+        if (!result) return;
+        return syncMobileData();
+      })
+      .catch((cause) => {
+        activated.current = false;
+        setError(cause instanceof Error ? cause.message : "首次同步失败");
+      });
   }, [isActive, workspace]);
 
   const openScanner = async () => {

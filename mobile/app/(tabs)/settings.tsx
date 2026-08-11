@@ -5,9 +5,12 @@ import { api } from "@/api";
 import { AppButton, Card, ErrorNotice, Screen, SectionTitle } from "@/components/ui";
 import { publicLinks } from "@/config";
 import { createMutationId } from "@/ids";
+import { useAuthStore } from "@/state/auth";
+import { clearMobileSync, destroyCurrentMobileData } from "@/sync/runtime";
 import { colors } from "@/theme";
 
 export default function SettingsScreen() {
+  const authLogout = useAuthStore((state) => state.logout);
   const devices = useQuery({
     queryKey: ["devices"],
     queryFn: ({ signal }) => api.listDevices(signal),
@@ -19,7 +22,11 @@ export default function SettingsScreen() {
       {
         text: "退出",
         style: "destructive",
-        onPress: () => void api.logout().then(() => router.replace("/(auth)/login")),
+        onPress: () =>
+          void authLogout().then(() => {
+            clearMobileSync();
+            router.replace("/(auth)/login");
+          }),
       },
     ]);
   };
@@ -33,7 +40,11 @@ export default function SettingsScreen() {
         onPress: () =>
           void api
             .deleteAccount({ idempotencyKey: createMutationId("account.delete") })
-            .then(() => router.replace("/(auth)/login")),
+            .then(() => destroyCurrentMobileData())
+            .then(() => {
+              useAuthStore.setState({ authenticated: false });
+              router.replace("/(auth)/login");
+            }),
       },
     ]);
   };

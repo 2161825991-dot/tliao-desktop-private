@@ -1,5 +1,5 @@
 import { useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   FlatList,
   KeyboardAvoidingView,
@@ -10,13 +10,16 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { RelayApiError } from "@/api";
 import { ErrorNotice, Screen } from "@/components/ui";
 import {
   type QueuedMessage,
   useOfflineQueue,
 } from "@/state/offlineQueue";
-import { sendMobileCommand, syncMobileData, useMobileData } from "@/sync/runtime";
+import {
+  retryQueuedMessage,
+  syncMobileData,
+  useMobileData,
+} from "@/sync/runtime";
 import { colors, radius } from "@/theme";
 
 export default function ChatScreen() {
@@ -27,59 +30,15 @@ export default function ChatScreen() {
   const submittingRef = useRef(false);
   const queue = useOfflineQueue((state) => state.items);
   const enqueue = useOfflineQueue((state) => state.enqueue);
-  const transition = useOfflineQueue((state) => state.transition);
   const syncing = useMobileData((state) => state.syncing);
   const syncError = useMobileData((state) => state.error);
   const messages = useMobileData((state) =>
     state.snapshot.messages.filter((item) => item.room_id === roomId),
   );
-  const commandResults = useMobileData(
-    (state) => state.snapshot.commandResults,
-  );
   const roomQueue = useMemo(
     () => queue.filter((item) => item.roomId === roomId),
     [queue, roomId],
   );
-
-  const deliver = async (item: QueuedMessage) => {
-    transition(item.id, "sending");
-    try {
-      await sendMobileCommand({
-        version: 1,
-        operation_id: item.idempotencyKey,
-        type: "message.send",
-        sent_at: item.createdAt,
-        payload: {
-          room_id: item.roomId,
-          content: item.content,
-          client_message_id: item.clientMessageId,
-        },
-      });
-      transition(item.id, "queued");
-      await syncMobileData();
-    } catch (cause) {
-      const message =
-        cause instanceof Error ? cause.message : "消息发送失败，请重试";
-      const shouldQueue =
-        !(cause instanceof RelayApiError) || cause.status === 0;
-      transition(item.id, shouldQueue ? "queued" : "failed", message);
-      setError(message);
-    }
-  };
-
-  useEffect(() => {
-    for (const item of roomQueue) {
-      const result = commandResults[item.id];
-      if (!result || typeof result !== "object") continue;
-      const status = (result as { status?: unknown }).status;
-      if (status === "succeeded" && item.status !== "delivered") {
-        transition(item.id, "delivered");
-      } else if (status === "failed" && item.status !== "failed") {
-        const failure = result as { error?: { message?: string } };
-        transition(item.id, "failed", failure.error?.message || "电脑执行失败");
-      }
-    }
-  }, [commandResults, roomQueue, transition]);
 
   const persistedClientIds = useMemo(
     () =>
@@ -97,9 +56,13 @@ export default function ChatScreen() {
     submittingRef.current = true;
     setDraft("");
     setError(null);
-    const item = enqueue(roomId, content);
     try {
-      await deliver(item);
+      await enqueue(roomId, content);
+      await syncMobileData();
+    } catch (cause) {
+      const message =
+        cause instanceof Error ? cause.message : "消息发送失败，请重试";
+      setError(message);
     } finally {
       submittingRef.current = false;
     }
@@ -114,14 +77,16 @@ export default function ChatScreen() {
       status: message.status,
       queue: null as QueuedMessage | null,
     })),
-    ...roomQueue.filter((item) => !persistedClientIds.has(item.clientMessageId)).map((item) => ({
-      id: item.id,
-      content: item.content,
-      sender: "user",
-      createdAt: item.createdAt,
-      status: item.status,
-      queue: item,
-    })),
+    ...roomQueue
+      .filter((item) => !persistedClientIds.has(item.clientMessageId))
+      .map((item) => ({
+        id: item.id,
+        content: item.content,
+        sender: "user",
+        createdAt: item.createdAt,
+        status: item.status,
+        queue: item,
+      })),
   ].sort((left, right) => left.createdAt.localeCompare(right.createdAt));
 
   return (
@@ -152,15 +117,27 @@ export default function ChatScreen() {
                       ? "等待电脑上线"
                       : item.status === "sending"
                         ? "发送中"
-                        : item.status === "failed"
-                          ? "发送失败"
-                          : item.status === "expired"
-                            ? "已过期"
-                            : ""}
+                        : item.status === "awaiting"
+                          ? "等待电脑处理"
+                          : item.status === "failed"
+                            ? "发送失败"
+                            : item.status === "expired"
+                              ? "已过期"
+                              : ""}
                   </Text>
                   {item.queue &&
-                  ["queued", "failed"].includes(item.queue.status) ? (
-                    <Pressable onPress={() => void deliver(item.queue!)}>
+                  ["failed", "expired"].includes(item.queue.status) ? (
+                    <Pressable
+                      onPress={() =>
+                        void retryQueuedMessage(item.queue!.id).catch((cause) =>
+                          setError(
+                            cause instanceof Error
+                              ? cause.message
+                              : "重试失败",
+                          ),
+                        )
+                      }
+                    >
                       <Text style={styles.retry}>重试</Text>
                     </Pressable>
                   ) : null}

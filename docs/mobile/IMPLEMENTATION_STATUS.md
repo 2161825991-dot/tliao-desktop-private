@@ -203,6 +203,32 @@
 - 逐项扫描Relay API返回、SQLite数据库和捕获日志，测试消息及Agent回复明文均为零；
   本地Relay自动化现为17项，全栈门禁继续全部通过。
 
+### 2026-08-11 SQLCipher手机持久化基础
+
+- 新增固定白名单原生模块`TliaoEncryptedCache`。iOS固定SQLCipher.swift 4.17.0，
+  随机32字节数据库密钥进入`WhenUnlockedThisDeviceOnly` Keychain；Android固定
+  sqlcipher-android 4.17.0/AndroidX SQLite 2.6.2，随机数据库密钥由Keystore
+  AES-GCM密钥包裹，数据库位于`noBackupFilesDir`且应用禁止系统备份。
+- Relay游标、房间、消息、Agent及命令结果作为同一SQLCipher事务保存；写盘失败时
+  手机内存投影和游标恢复到写入前状态。冷启动先读加密缓存立即恢复页面，再按游标
+  补拉密文事件；原生模块缺失时失败关闭，不回退明文SQLite或AsyncStorage。
+- 账号删除会同时清除工作区加密数据库/密钥和配对内容密钥；普通退出登录只停止同步，
+  保留本机加密缓存供再次登录恢复。SQLCipher Community Edition许可声明已随工程加入。
+- 新增3项持久化桥接测试。Expo Prebuild已发现双端缓存模块并生成
+  固定依赖和iOS codec编译开关；Android AAR 4.17.0公开API已核对。
+
+### 2026-08-11 加密离线队列与自动收发
+
+- 消息离线队列与会话投影使用同一SQLCipher数据库，队列正文不进入AsyncStorage、
+  普通偏好或日志；每次入队、状态变化、过期和重试都在UI确认成功前完成加密落盘。
+- 手机进程重启后，`sending`消息恢复为`queued`并安全复用原操作编号；Relay已经接受的
+  消息保持`awaiting`，不会因2秒同步轮询重复提交。失败或7天过期后的用户重试生成新的
+  操作编号，避免命中Hub已经冻结的旧幂等结果。
+- 全局同步器现在负责“补拉事件 → 对账命令结果 → 自动发送加密队列 → 再补拉结果”，
+  用户离开聊天页后仍会继续收发，聊天页只展示发送中、等待电脑处理、失败和过期状态。
+- 加密缓存不存在、写盘失败或内容损坏时继续失败关闭，不显示假成功；持久化、恢复、
+  写失败回滚和离线队列状态共新增测试，移动端现为26项。
+
 ### 桌面 Hub 数据基础
 
 - 新增 Relay 配置、身份、Outbox、Inbox、游标、已配对手机与命令去重表。
@@ -215,9 +241,9 @@
 1. 手机原生libsodium模块源码和依赖接入已完成；仍需接受Android SDK/NDK许可后
    实际编译Kotlin，并在安装完整Xcode/CocoaPods后实际编译Swift，随后让两台真机
    跑同一固定测试向量。未经这些证据不能解除发布阻塞。
-2. SQLCipher 本地缓存、游标/队列原子持久化、密钥轮换、设备撤销后的密钥停止分发和安全删除。当前真实页面只使用内存解密投影，退出进程后由Bootstrap重建，尚不满足离线缓存要求。
+2. SQLCipher 本地缓存、游标/投影/离线队列原子持久化和账号删除安全清除的源码已完成；仍需双端实编、数据库头/错密钥/进程重启验收，密钥轮换及“设备被远端撤销”后的主动安全删除仍未完成。
 3. 桌面 Hub Relay Transport：加解密、事务Outbox/Inbox、签名HTTP客户端、WSS唤醒、Supervisor自动重连、HTTP补拉、顺序投递、持久化ACK、命令业务映射、加密结果/事件回传、配对二维码、逐设备Snapshot和设置页已完成；隔离进程内的本地Relay端到端链路已通过，仍需真实网络故障验收。
-4. Relay到真实Agent的消息投递数据库路径、手机配对页、密文命令/事件同步和真实页面投影已打通，生产业务边界的整链路自动化已通过；仍需SQLCipher、原生安全模块实编、Development Build及真实Connector/真机联调，不能提前宣称真实手机成品闭环完成。
+4. Relay到真实Agent的消息投递数据库路径、手机配对页、密文命令/事件同步、真实页面投影及SQLCipher持久化接线已打通，生产业务边界的整链路自动化已通过；仍需原生模块实编、Development Build及真实Connector/真机联调，不能提前宣称真实手机成品闭环完成。
 5. 腾讯云 SES 邮件 Provider、APNs、个推及华为/小米/OPPO/vivo厂商推送 Worker。
 6. 腾讯云正式部署、备案域名、CLB/KMS/CLS、备份恢复和多节点压测。
 7. iOS完整Xcode、CocoaPods、签名和真机包；当前只有Command Line Tools。

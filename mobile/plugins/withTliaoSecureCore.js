@@ -7,11 +7,14 @@ const {
 } = require("expo/config-plugins");
 
 const PLUGIN_NAME = "with-tliao-secure-core";
-const PLUGIN_VERSION = "1.0.0";
+const PLUGIN_VERSION = "1.1.0";
 
 const SODIUM_PACKAGE_ID = "544C49414F53504D30303031";
 const SODIUM_PRODUCT_ID = "544C49414F53504D30303032";
 const SODIUM_BUILD_FILE_ID = "544C49414F53504D30303033";
+const SQLCIPHER_PACKAGE_ID = "544C49414F53514C30303031";
+const SQLCIPHER_PRODUCT_ID = "544C49414F53514C30303032";
+const SQLCIPHER_BUILD_FILE_ID = "544C49414F53514C30303033";
 
 function findSectionItem(section, predicate) {
   return Object.entries(section || {}).find(
@@ -25,6 +28,17 @@ function appendUniqueReference(list, value, comment) {
     current.push({ value, comment });
   }
   return current;
+}
+
+function appendBuildSetting(settings, key, value) {
+  const current = settings[key];
+  const values = Array.isArray(current)
+    ? current
+    : current === undefined
+      ? []
+      : [current];
+  if (!values.includes(value)) values.push(value);
+  settings[key] = values;
 }
 
 function withSwiftSodium(config) {
@@ -112,6 +126,83 @@ function withSwiftSodium(config) {
       buildFileId,
       "Clibsodium in Frameworks",
     );
+
+    const existingSqlCipherPackage = findSectionItem(
+      packageSection,
+      (item) =>
+        String(item?.repositoryURL || "").includes("sqlcipher/SQLCipher.swift"),
+    );
+    const sqlCipherPackageId =
+      existingSqlCipherPackage?.[0] || SQLCIPHER_PACKAGE_ID;
+    if (!existingSqlCipherPackage) {
+      packageSection[sqlCipherPackageId] = {
+        isa: "XCRemoteSwiftPackageReference",
+        repositoryURL: '"https://github.com/sqlcipher/SQLCipher.swift.git"',
+        requirement: { kind: "exactVersion", version: "4.17.0" },
+      };
+      packageSection[`${sqlCipherPackageId}_comment`] =
+        'XCRemoteSwiftPackageReference "SQLCipher.swift"';
+    }
+    const existingSqlCipherProduct = findSectionItem(
+      productSection,
+      (item) => item?.productName === "SQLCipher",
+    );
+    const sqlCipherProductId =
+      existingSqlCipherProduct?.[0] || SQLCIPHER_PRODUCT_ID;
+    if (!existingSqlCipherProduct) {
+      productSection[sqlCipherProductId] = {
+        isa: "XCSwiftPackageProductDependency",
+        package: sqlCipherPackageId,
+        package_comment: 'XCRemoteSwiftPackageReference "SQLCipher.swift"',
+        productName: "SQLCipher",
+      };
+      productSection[`${sqlCipherProductId}_comment`] = "SQLCipher";
+    }
+    const existingSqlCipherBuildFile = findSectionItem(
+      buildFileSection,
+      (item) => item?.productRef === sqlCipherProductId,
+    );
+    const sqlCipherBuildFileId =
+      existingSqlCipherBuildFile?.[0] || SQLCIPHER_BUILD_FILE_ID;
+    if (!existingSqlCipherBuildFile) {
+      buildFileSection[sqlCipherBuildFileId] = {
+        isa: "PBXBuildFile",
+        productRef: sqlCipherProductId,
+        productRef_comment: "SQLCipher",
+      };
+      buildFileSection[`${sqlCipherBuildFileId}_comment`] =
+        "SQLCipher in Frameworks";
+    }
+    root.packageReferences = appendUniqueReference(
+      root.packageReferences,
+      sqlCipherPackageId,
+      'XCRemoteSwiftPackageReference "SQLCipher.swift"',
+    );
+    target.packageProductDependencies = appendUniqueReference(
+      target.packageProductDependencies,
+      sqlCipherProductId,
+      "SQLCipher",
+    );
+    frameworkEntry[1].files = appendUniqueReference(
+      frameworkEntry[1].files,
+      sqlCipherBuildFileId,
+      "SQLCipher in Frameworks",
+    );
+    for (const [key, item] of Object.entries(
+      objects.XCBuildConfiguration || {},
+    )) {
+      if (key.endsWith("_comment") || !item?.buildSettings) continue;
+      appendBuildSetting(
+        item.buildSettings,
+        "GCC_PREPROCESSOR_DEFINITIONS",
+        "SQLITE_HAS_CODEC=1",
+      );
+      appendBuildSetting(
+        item.buildSettings,
+        "OTHER_CFLAGS",
+        "-DSQLITE_HAS_CODEC",
+      );
+    }
     return projectConfig;
   });
 }
@@ -121,14 +212,24 @@ function withAndroidSodium(config) {
     if (gradleConfig.modResults.language !== "groovy") {
       throw new Error("TliaoSecureCore 当前只支持 Groovy Android 构建文件");
     }
-    const marker = "// tliao-secure-core-libsodium";
-    if (gradleConfig.modResults.contents.includes(marker)) return gradleConfig;
-    gradleConfig.modResults.contents =
-      AndroidConfig.CodeMod.appendContentsInsideDeclarationBlock(
-      gradleConfig.modResults.contents,
-      "dependencies",
-      `\n    ${marker}\n    implementation 'com.goterl:lazysodium-android:5.2.0@aar'\n    implementation 'net.java.dev.jna:jna:5.19.1@aar'\n`,
-    );
+    const sodiumMarker = "// tliao-secure-core-libsodium";
+    const cacheMarker = "// tliao-encrypted-cache-sqlcipher";
+    let contents = gradleConfig.modResults.contents;
+    if (!contents.includes(sodiumMarker)) {
+      contents = AndroidConfig.CodeMod.appendContentsInsideDeclarationBlock(
+        contents,
+        "dependencies",
+        `\n    ${sodiumMarker}\n    implementation 'com.goterl:lazysodium-android:5.2.0@aar'\n    implementation 'net.java.dev.jna:jna:5.19.1@aar'\n`,
+      );
+    }
+    if (!contents.includes(cacheMarker)) {
+      contents = AndroidConfig.CodeMod.appendContentsInsideDeclarationBlock(
+        contents,
+        "dependencies",
+        `\n    ${cacheMarker}\n    implementation 'net.zetetic:sqlcipher-android:4.17.0@aar'\n    implementation 'androidx.sqlite:sqlite:2.6.2'\n`,
+      );
+    }
+    gradleConfig.modResults.contents = contents;
     return gradleConfig;
   });
   return withAndroidManifest(withDependencies, (manifestConfig) => {

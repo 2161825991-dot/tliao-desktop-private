@@ -27,6 +27,10 @@ export interface SyncCache {
   subscribe(listener: () => void): () => void;
 }
 
+export interface SyncCacheCheckpoint extends SyncSnapshot {
+  seenEnvelopeIds: string[];
+}
+
 function text(value: unknown, fallback = "") {
   return typeof value === "string" ? value : fallback;
 }
@@ -102,6 +106,10 @@ export class MemorySyncCache implements SyncCache {
   private messages = new Map<string, ChatMessage>();
   private commandResults: Record<string, unknown> = {};
   private readonly listeners = new Set<() => void>();
+
+  constructor(initial?: SyncSnapshot) {
+    if (initial) this.restore({ ...initial, seenEnvelopeIds: [] }, false);
+  }
 
   async getCursor() {
     return this.cursor;
@@ -193,6 +201,23 @@ export class MemorySyncCache implements SyncCache {
   subscribe(listener: () => void) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  checkpoint(): SyncCacheCheckpoint {
+    return { ...this.read(), seenEnvelopeIds: [...this.seen] };
+  }
+
+  restore(checkpoint: SyncCacheCheckpoint, notify = true) {
+    this.cursor = checkpoint.cursor;
+    this.rooms = new Map(checkpoint.rooms.map((item) => [item.id, item]));
+    this.agents = new Map(checkpoint.agents.map((item) => [item.id, item]));
+    this.messages = new Map(
+      checkpoint.messages.map((item) => [item.message_id, item]),
+    );
+    this.commandResults = { ...checkpoint.commandResults };
+    this.seen.clear();
+    checkpoint.seenEnvelopeIds.forEach((item) => this.seen.add(item));
+    if (notify) this.notify();
   }
 
   private notify() {

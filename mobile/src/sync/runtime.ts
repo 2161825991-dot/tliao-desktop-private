@@ -1,10 +1,15 @@
 import { create } from "zustand";
-import { api } from "@/api";
+import { api, RelayApiError } from "@/api";
 import { secureCore } from "@/crypto/secureCore";
 import type { MobileCommand } from "@/protocol";
+import {
+  type QueuedMessage,
+  useOfflineQueue,
+} from "@/state/offlineQueue";
+import { encryptedCache } from "@/storage/encryptedCache";
 import type { SyncSnapshot } from "./cache";
-import { MemorySyncCache } from "./cache";
 import { MobileSyncEngine, type ActiveRelayWorkspace } from "./engine";
+import { PersistentSyncCache } from "./persistentCache";
 
 const EMPTY: SyncSnapshot = {
   cursor: 0,
@@ -32,10 +37,26 @@ export const useMobileData = create<MobileDataState>(() => ({
 
 let engine: MobileSyncEngine | null = null;
 let stopCacheSubscription: (() => void) | null = null;
+let activationVersion = 0;
+let syncWorkflowInFlight: Promise<number> | null = null;
+const retryInFlight = new Map<string, Promise<void>>();
 
-export function activateMobileSync(workspace: ActiveRelayWorkspace) {
+export async function activateMobileSync(workspace: ActiveRelayWorkspace) {
+  const version = ++activationVersion;
+  let cache: PersistentSyncCache;
+  try {
+    [cache] = await Promise.all([
+      PersistentSyncCache.open(workspace.workspaceId),
+      useOfflineQueue.getState().activate(workspace.workspaceId),
+    ]);
+  } catch (cause) {
+    if (version === activationVersion) {
+      useOfflineQueue.getState().deactivate();
+    }
+    throw cause;
+  }
+  if (version !== activationVersion) return null;
   stopCacheSubscription?.();
-  const cache = new MemorySyncCache();
   engine = new MobileSyncEngine(workspace, api, cache);
   stopCacheSubscription = cache.subscribe(() => {
     useMobileData.setState({ snapshot: cache.read() });
@@ -51,9 +72,12 @@ export function activateMobileSync(workspace: ActiveRelayWorkspace) {
 }
 
 export function clearMobileSync() {
+  activationVersion += 1;
   stopCacheSubscription?.();
   stopCacheSubscription = null;
   engine = null;
+  syncWorkflowInFlight = null;
+  useOfflineQueue.getState().deactivate();
   useMobileData.setState({
     active: false,
     syncing: false,
@@ -61,6 +85,20 @@ export function clearMobileSync() {
     workspace: null,
     snapshot: EMPTY,
   });
+}
+
+export async function destroyCurrentMobileData() {
+  const workspaceId = useMobileData.getState().workspace?.workspaceId;
+  clearMobileSync();
+  if (!workspaceId) return;
+  const results = await Promise.allSettled([
+    encryptedCache.clear(workspaceId),
+    secureCore.deleteWorkspaceKeys(workspaceId),
+  ]);
+  const failure = results.find(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  if (failure) throw failure.reason;
 }
 
 export async function hydrateMobileSync() {
@@ -84,12 +122,13 @@ export async function hydrateMobileSync() {
       peerEncryptionPublicKey: bootstrap.hub_device.encryption_public_key,
       peerSigningPublicKey: bootstrap.hub_device.signing_public_key,
     });
-    activateMobileSync({
+    const activated = await activateMobileSync({
       workspaceId: bootstrap.workspace_id,
       hubDeviceId: bootstrap.hub_device.device_id,
       mobileDeviceId: identity.deviceId,
       keyId: pairing.keyId,
     });
+    if (!activated) return false;
     await syncMobileData();
     return true;
   } catch (cause) {
@@ -103,14 +142,28 @@ export async function hydrateMobileSync() {
 
 export async function syncMobileData() {
   if (!engine) throw new Error("请先连接并确认桌面 t聊");
+  if (syncWorkflowInFlight) return syncWorkflowInFlight;
   useMobileData.setState({ syncing: true, error: null });
+  const activeEngine = engine;
+  syncWorkflowInFlight = (async () => {
+    await useOfflineQueue.getState().expire();
+    let cursor = await activeEngine.sync();
+    await reconcileOfflineQueue();
+    const dispatched = await dispatchQueuedMessages(activeEngine);
+    if (dispatched > 0) {
+      cursor = await activeEngine.sync();
+      await reconcileOfflineQueue();
+    }
+    return cursor;
+  })();
   try {
-    return await engine.sync();
+    return await syncWorkflowInFlight;
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : "同步失败";
     useMobileData.setState({ error: message });
     throw cause;
   } finally {
+    syncWorkflowInFlight = null;
     useMobileData.setState({ syncing: false });
   }
 }
@@ -118,4 +171,84 @@ export async function syncMobileData() {
 export function sendMobileCommand(command: MobileCommand) {
   if (!engine) return Promise.reject(new Error("请先连接并确认桌面 t聊"));
   return engine.sendCommand(command);
+}
+
+function messageCommand(item: QueuedMessage): MobileCommand {
+  return {
+    version: 1,
+    operation_id: item.idempotencyKey,
+    type: "message.send",
+    sent_at: item.createdAt,
+    payload: {
+      room_id: item.roomId,
+      content: item.content,
+      client_message_id: item.clientMessageId,
+    },
+  };
+}
+
+function isTransientRelayFailure(cause: unknown) {
+  if (!(cause instanceof RelayApiError)) return true;
+  return (
+    cause.status === 0 ||
+    cause.status === 408 ||
+    cause.status === 429 ||
+    cause.status >= 500
+  );
+}
+
+async function dispatchQueuedMessages(activeEngine: MobileSyncEngine) {
+  const queue = useOfflineQueue.getState();
+  let dispatched = 0;
+  for (const candidate of queue.items) {
+    const current = useOfflineQueue
+      .getState()
+      .items.find((item) => item.id === candidate.id);
+    if (!current || current.status !== "queued") continue;
+    await useOfflineQueue.getState().transition(current.id, "sending");
+    try {
+      await activeEngine.sendCommand(messageCommand(current));
+      await useOfflineQueue.getState().transition(current.id, "awaiting");
+      dispatched += 1;
+    } catch (cause) {
+      await useOfflineQueue.getState().transition(
+        current.id,
+        isTransientRelayFailure(cause) ? "queued" : "failed",
+        cause instanceof Error ? cause.message : "消息发送失败，请重试",
+      );
+      if (!isTransientRelayFailure(cause)) continue;
+      throw cause;
+    }
+  }
+  return dispatched;
+}
+
+async function reconcileOfflineQueue() {
+  const commandResults = useMobileData.getState().snapshot.commandResults;
+  for (const item of useOfflineQueue.getState().items) {
+    const result = commandResults[item.id];
+    if (!result || typeof result !== "object") continue;
+    const status = (result as { status?: unknown }).status;
+    if (status === "succeeded" && item.status !== "delivered") {
+      await useOfflineQueue.getState().transition(item.id, "delivered");
+    } else if (status === "failed" && item.status !== "failed") {
+      const failure = result as { error?: { message?: string } };
+      await useOfflineQueue.getState().transition(
+        item.id,
+        "failed",
+        failure.error?.message || "电脑执行失败",
+      );
+    }
+  }
+}
+
+export async function retryQueuedMessage(id: string) {
+  const existing = retryInFlight.get(id);
+  if (existing) return existing;
+  const operation = (async () => {
+    const replacement = await useOfflineQueue.getState().retry(id);
+    if (replacement) await syncMobileData();
+  })().finally(() => retryInFlight.delete(id));
+  retryInFlight.set(id, operation);
+  return operation;
 }

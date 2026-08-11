@@ -1,7 +1,7 @@
 import base64
 import json
 import uuid
-from datetime import timedelta
+from datetime import timedelta, timezone
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -12,6 +12,15 @@ from app.security import canonical_envelope, canonical_pairing, canonical_reques
 
 def b64(data):
     return base64.b64encode(data).decode("ascii")
+
+
+def wire_time(value):
+    return (
+        value.astimezone(timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
 
 
 def new_identity():
@@ -72,8 +81,8 @@ def make_envelope(
         "nonce": b64(b"0123456789abcdef01234567"),
         "ciphertext": b64(b"opaque encrypted bytes only"),
         "signature": b64(b"x" * 64),
-        "created_at": now.isoformat(),
-        "expires_at": (now + timedelta(days=7)).isoformat(),
+        "created_at": wire_time(now),
+        "expires_at": wire_time(now + timedelta(days=7)),
     }
     model = RelayEnvelopeIn(**unsigned)
     unsigned["signature"] = b64(private.sign(canonical_envelope(model)))

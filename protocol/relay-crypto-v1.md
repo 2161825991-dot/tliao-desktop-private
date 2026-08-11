@@ -38,6 +38,10 @@ version, envelope_id, workspace_id, sender_device_id,
 recipient_device_id, device_counter, kind, key_id, created_at, expires_at
 ```
 
+`created_at`和`expires_at`只有一种合法线上表示：UTC、精确到秒、以`Z`结尾，
+即`YYYY-MM-DDTHH:MM:SSZ`。发送方必须在计算AAD和签名前完成规范化，Relay
+落库和返回时保持同一表示；`.000Z`、`+00:00`或带微秒的写法不得进入签名信封。
+
 The envelope signature is Ed25519 over canonical JSON containing the AAD fields
 plus `nonce` and `ciphertext`. `signature` and Relay-assigned `relay_seq` are
 never included in the signed bytes.

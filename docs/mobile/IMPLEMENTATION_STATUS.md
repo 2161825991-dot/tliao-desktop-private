@@ -190,6 +190,19 @@
   compileSdk/targetSdk 36。实际Kotlin编译在Android官方SDK/NDK许可未接受处停止，
   没有把许可失败误报成代码通过。iOS仍缺完整Xcode和CocoaPods。
 
+### 2026-08-11 本地密文聊天整链路验收
+
+- 新增一进程隔离端到端验收，实际经过Relay FastAPI路由、手机/Hub Ed25519请求与
+  信封签名、X25519+HKDF配对密钥、XChaCha20-Poly1305密文、桌面Supervisor、Hub
+  聊天业务函数、Agent投递表及逐手机加密事件回传，不调用手机禁用的`/admin/v1`。
+- 手机同一加密发送请求连续提交50次，Relay返回稳定幂等结果；Hub只产生1条用户消息
+  和1组Agent投递。随后用生产Connector相同的Hub消息写入边界模拟Agent回包，手机
+  实际验签解密得到`message.upsert`、`command.result`和Agent回复正文。
+- 整链路测试发现并修复时间字符串规范化导致的跨端签名失效：线上信封现只允许
+  `YYYY-MM-DDTHH:MM:SSZ`，iOS、Android、桌面和Relay都在加密/签名前统一格式。
+- 逐项扫描Relay API返回、SQLite数据库和捕获日志，测试消息及Agent回复明文均为零；
+  本地Relay自动化现为17项，全栈门禁继续全部通过。
+
 ### 桌面 Hub 数据基础
 
 - 新增 Relay 配置、身份、Outbox、Inbox、游标、已配对手机与命令去重表。
@@ -203,8 +216,8 @@
    实际编译Kotlin，并在安装完整Xcode/CocoaPods后实际编译Swift，随后让两台真机
    跑同一固定测试向量。未经这些证据不能解除发布阻塞。
 2. SQLCipher 本地缓存、游标/队列原子持久化、密钥轮换、设备撤销后的密钥停止分发和安全删除。当前真实页面只使用内存解密投影，退出进程后由Bootstrap重建，尚不满足离线缓存要求。
-3. 桌面 Hub Relay Transport：加解密、事务Outbox/Inbox、签名HTTP客户端、WSS唤醒、Supervisor自动重连、HTTP补拉、顺序投递、持久化ACK、命令业务映射、加密结果/事件回传、配对二维码、逐设备Snapshot和设置页已完成；仍需本地Relay端到端运行及真实网络故障验收。
-4. Relay到真实Agent的消息投递数据库路径、手机配对页、密文命令/事件同步和真实页面投影已打通；仍需SQLCipher、原生安全模块、Development Build及本地Relay/真实Connector联调，不能提前宣称真实手机闭环完成。
+3. 桌面 Hub Relay Transport：加解密、事务Outbox/Inbox、签名HTTP客户端、WSS唤醒、Supervisor自动重连、HTTP补拉、顺序投递、持久化ACK、命令业务映射、加密结果/事件回传、配对二维码、逐设备Snapshot和设置页已完成；隔离进程内的本地Relay端到端链路已通过，仍需真实网络故障验收。
+4. Relay到真实Agent的消息投递数据库路径、手机配对页、密文命令/事件同步和真实页面投影已打通，生产业务边界的整链路自动化已通过；仍需SQLCipher、原生安全模块实编、Development Build及真实Connector/真机联调，不能提前宣称真实手机成品闭环完成。
 5. 腾讯云 SES 邮件 Provider、APNs、个推及华为/小米/OPPO/vivo厂商推送 Worker。
 6. 腾讯云正式部署、备案域名、CLB/KMS/CLS、备份恢复和多节点压测。
 7. iOS完整Xcode、CocoaPods、签名和真机包；当前只有Command Line Tools。

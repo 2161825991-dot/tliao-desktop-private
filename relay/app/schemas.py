@@ -1,5 +1,6 @@
 import base64
 import binascii
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
 from uuid import UUID
@@ -87,6 +88,15 @@ class RelayEnvelopeIn(StrictModel):
     signature: str = Field(min_length=32, max_length=512)
     created_at: datetime
     expires_at: datetime
+
+    @field_validator("created_at", "expires_at", mode="before")
+    @classmethod
+    def canonical_wire_timestamp(cls, value):
+        if not isinstance(value, str) or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", value
+        ):
+            raise ValueError("must use canonical UTC seconds (YYYY-MM-DDTHH:MM:SSZ)")
+        return value
 
     @field_validator("nonce", "ciphertext", "signature")
     @classmethod

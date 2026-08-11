@@ -163,6 +163,16 @@ def _parse_timestamp(value, field):
     return parsed
 
 
+def _wire_timestamp(value, field):
+    parsed = _parse_timestamp(value, field)
+    return (
+        parsed.astimezone(dt.timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+
+
 def _validate_text(value, field, minimum=1, maximum=128):
     if not isinstance(value, str) or not minimum <= len(value) <= maximum:
         raise RelayEnvelopeValidationError(
@@ -572,13 +582,19 @@ def seal_outbound_payload(
     if mobile is None:
         raise ValueError("recipient mobile device is not active")
     counter = _next_device_counter(conn)
-    created = created_at or dt.datetime.now(dt.timezone.utc).replace(
-        microsecond=0
-    ).isoformat().replace("+00:00", "Z")
-    expires = expires_at or (
-        dt.datetime.fromisoformat(created.replace("Z", "+00:00"))
-        + dt.timedelta(days=7)
-    ).isoformat().replace("+00:00", "Z")
+    created = _wire_timestamp(
+        created_at
+        or dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat(),
+        "created_at",
+    )
+    expires = _wire_timestamp(
+        expires_at
+        or (
+            dt.datetime.fromisoformat(created.replace("Z", "+00:00"))
+            + dt.timedelta(days=7)
+        ).isoformat(),
+        "expires_at",
+    )
     key_id = str(mobile["key_id"])
     envelope = {
         "version": 1,

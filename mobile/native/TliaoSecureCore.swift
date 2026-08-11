@@ -8,6 +8,17 @@ private let stateVersion = 1
 private let pairwiseKeyId = "pairwise-v1"
 private let maxSafeCounter: Int64 = 9_007_199_254_740_991
 
+private func canonicalWireTimestamp(_ value: String) throws -> String {
+  let fractional = ISO8601DateFormatter()
+  fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+  let seconds = ISO8601DateFormatter()
+  seconds.formatOptions = [.withInternetDateTime]
+  guard let date = fractional.date(from: value) ?? seconds.date(from: value) else {
+    throw SecureCoreFailure.invalid("信封时间格式无效")
+  }
+  return seconds.string(from: date)
+}
+
 private struct StoredEnvelope: Codable {
   let operationId: String
   let version: Int
@@ -347,8 +358,8 @@ private final class SecureCore {
       guard workspace.nextCounter > 0, workspace.nextCounter <= maxSafeCounter else {
         throw SecureCoreFailure.storage("设备计数器已超出安全范围")
       }
-      let createdAt = try requiredString(input, "createdAt")
-      let expiresAt = try requiredString(input, "expiresAt")
+      let createdAt = try canonicalWireTimestamp(requiredString(input, "createdAt"))
+      let expiresAt = try canonicalWireTimestamp(requiredString(input, "expiresAt"))
       let plaintext = try canonicalJSONData(requiredString(input, "plaintextJson"))
       let counter = workspace.nextCounter
       let aadObject: [String: Any] = [

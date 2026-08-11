@@ -18,6 +18,18 @@ def aware(value):
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
+def wire_datetime(value):
+    """Return the one timestamp spelling covered by Relay signatures/AAD."""
+
+    return (
+        aware(value)
+        .astimezone(timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+
+
 def envelope_dict(row):
     return {
         "version": row.version,
@@ -31,8 +43,8 @@ def envelope_dict(row):
         "nonce": row.nonce,
         "ciphertext": row.ciphertext,
         "signature": row.signature,
-        "created_at": aware(row.created_at).isoformat(),
-        "expires_at": aware(row.expires_at).isoformat(),
+        "created_at": wire_datetime(row.created_at),
+        "expires_at": wire_datetime(row.expires_at),
         "relay_seq": row.relay_seq,
     }
 

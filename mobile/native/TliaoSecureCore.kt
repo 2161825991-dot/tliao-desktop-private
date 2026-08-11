@@ -11,6 +11,9 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -25,6 +28,20 @@ import org.json.JSONTokener
 private const val STATE_VERSION = 1
 private const val PAIRWISE_KEY_ID = "pairwise-v1"
 private const val MAX_SAFE_COUNTER = 9_007_199_254_740_991L
+private val ISO_UTC_PATTERN = Regex(
+  "^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2})(?:\\.\\d{1,9})?Z$",
+)
+
+private fun canonicalWireTimestamp(value: String): String {
+  val match = ISO_UTC_PATTERN.matchEntire(value) ?: error("信封时间格式无效")
+  val canonical = match.groupValues[1] + "Z"
+  val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+    isLenient = false
+    timeZone = TimeZone.getTimeZone("UTC")
+  }
+  require(parser.parse(canonical) != null) { "信封时间格式无效" }
+  return canonical
+}
 
 private data class IdentityState(
   val deviceId: String,
@@ -399,8 +416,8 @@ private class AndroidSecureCore(private val context: Context) {
     ) { "信封路由或密钥不匹配" }
     val counter = workspace.nextCounter
     require(counter in 1..MAX_SAFE_COUNTER) { "设备计数器已超出安全范围" }
-    val createdAt = requiredString(input, "createdAt")
-    val expiresAt = requiredString(input, "expiresAt")
+    val createdAt = canonicalWireTimestamp(requiredString(input, "createdAt"))
+    val expiresAt = canonicalWireTimestamp(requiredString(input, "expiresAt"))
     val plaintext = canonicalJson(requiredString(input, "plaintextJson"))
       .toByteArray(StandardCharsets.UTF_8)
     val aadValues = mutableMapOf<String, Any?>(

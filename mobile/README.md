@@ -50,3 +50,8 @@ JSON已经落地。iOS/Android原生安全源码、依赖固定、Keychain/Keyst
 签名、密钥协商、密文信封及重放计数器已经接入；当前机器尚未完成原生编译和
 固定向量真机验收。SQLCipher、推送厂商SDK、商店签名和真实端到端联调仍属于
 后续生产阶段，不能把当前开发壳标记为商店正式版。
+
+仓库级隔离验收已经证明手机密文请求可通过真实Relay API进入桌面Hub、生成唯一
+Agent投递，并把Hub事件及Agent回复逐设备加密返回手机；同一请求连续50次仍只写入
+一次，Relay数据库和日志不出现消息明文。该证据不等于iOS/Android真机验收：原生
+Development Build、SQLCipher持久化和真实Connector联调仍必须完成。

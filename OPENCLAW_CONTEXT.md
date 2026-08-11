@@ -189,3 +189,14 @@ t聊是微信式多 Agent 桌面 App：普通用户通过一次性邀请添加 O
   从App Store安装完整Xcode，之后才能解析Swift Package、安装CocoaPods并真机编译。
 - 下一步：取得Android许可确认→安装本地SDK组件→编译并修复Kotlin→固定向量测试；
   同时继续SQLCipher缓存和本地Relay端到端自动化，不触碰正式桌面App或用户数据。
+
+## 2026-08-11 手机本地聊天整链路检查点
+
+- 新增真实Relay HTTP路由到桌面Supervisor/Hub业务层的隔离端到端测试：手机加密发送、
+  Agent投递、Hub加密事件、Agent回复和手机验签解密全部贯通。
+- 同一手机密文发送连续请求50次，只产生1条Hub消息和1组投递；恢复轮询重复执行不
+  重复消息。Relay API、SQLite和日志扫描均不含两端消息明文。
+- 整链路发现并修复跨端时间表示改变造成的签名失效，信封时间冻结为UTC秒级`...Z`；
+  iOS、Android、桌面、Relay和共享Schema同步更新。
+- 自动化代码链路已通，但真机成品仍受SQLCipher、Android许可/实编、完整Xcode/
+  CocoaPods及真实Connector设备联调阻塞，不能对外标为完成。

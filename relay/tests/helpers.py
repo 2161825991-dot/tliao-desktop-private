@@ -140,6 +140,8 @@ def pair_devices(client, access_token):
         headers=headers("pairing-claim", access_token),
     )
     assert claim.status_code == 200, claim.text
+    assert claim.json()["workspace_id"] == created.json()["workspace_id"]
+    assert claim.json()["hub_device_id"] == "hub-1"
     comparison_code = claim.json()["comparison_code"]
     status_path = "/v1/hubs/pairings/" + pairing_id
     status = client.get(
@@ -183,6 +185,7 @@ def pair_devices(client, access_token):
     assert confirm.status_code == 200, confirm.text
     return {
         "workspace_id": confirm.json()["workspace_id"],
+        "hub_device_id": claim.json()["hub_device_id"],
         "pairing_id": pairing_id,
         "hub_private": hub_private,
         "mobile_private": mobile_private,

@@ -2686,6 +2686,8 @@ def create_message(conn, payload):
         "agent_turn_index": agent_turn_index,
         "quota_blocked": bool(quota_reason),
         "quota_reason": quota_reason,
+        "status": message_status,
+        "created_at": created_at,
     }
     seq = emit_event(conn, "message.created", event_payload, task_id=task_id)
     event_payload["seq"] = seq
@@ -2819,6 +2821,8 @@ def create_group_message(conn, payload, targets):
         "quota_blocked": bool(quota_reasons),
         "quota_reason": next(iter(quota_reasons.values()), None),
         "blocked_targets": blocked_targets,
+        "status": message_status,
+        "created_at": created_at,
     }
     seq = emit_event(conn, "message.created", event_payload, task_id=task_id)
     event_payload["seq"] = seq

@@ -131,6 +131,21 @@
   桌面生产Bundle扫描继续无源码/Source Map。桌面npm审计仍有Vite构建链间接依赖
   `nanoid` 1项高危和`postcss` 1项中危，均非运行时二维码直接依赖，未执行破坏性降级。
 
+### 2026-08-11 手机密文命令与游标同步核心
+
+- 手机业务命令先经原生`TliaoSecureCore.sealEnvelope`生成收件人为指定Hub的
+  `command`信封，再对精确请求体做SHA-256和设备签名；原生模块失败时不会发起网络请求。
+- 同一`operation_id`并发触发50次只执行一次加密和一次上传；请求复用稳定的
+  Idempotency-Key与Request ID，密文信封外层不含消息正文。
+- 新增单飞Event补拉、全局Relay游标推进、按`envelope_id`去重、其他手机事件跳过、
+  收件人与解密身份一致性检查及Hub事件Schema校验。
+- 游标超出保留期时只接受发给本手机的加密Snapshot；缺少Snapshot、工作区不匹配或
+  解密身份不一致均明确失败，不用明文接口或空快照静默越过数据。
+- Relay配对认领响应补充`workspace_id`和`hub_device_id`路由元数据；新增房间归档、恢复
+  的密文路由，Relay仍只保存信封。Hub消息投影补充状态和创建时间供手机正确排序。
+- 本里程碑Relay 15项、移动端18项、共享协议/桌面Relay 28项全部通过；手机缓存当前
+  仅提供不落盘的内存投影，SQLCipher原子持久化仍是发布阻塞，不能宣称重启恢复完成。
+
 ### 桌面 Hub 数据基础
 
 - 新增 Relay 配置、身份、Outbox、Inbox、游标、已配对手机与命令去重表。
@@ -142,8 +157,8 @@
 
 1. 手机原生 libsodium 模块：共享算法和测试向量已冻结；仍需完成Swift/Kotlin设备密钥生成、X25519、HKDF、XChaCha20-Poly1305、Ed25519签名及WSS挑战签名并在真机跑同一向量。
 2. SQLCipher 本地缓存、密钥轮换、设备撤销后的密钥停止分发和安全删除。
-3. 桌面 Hub Relay Transport：加解密、事务Outbox/Inbox、签名HTTP客户端、WSS唤醒、Supervisor自动重连、HTTP补拉、顺序投递、持久化ACK、命令业务映射、加密结果/事件回传、配对二维码和设置页已完成；仍需Snapshot恢复及本地Relay端到端运行验收。
-4. Relay到真实Agent的消息投递数据库路径已打通；仍需用本地Relay与真实Connector完成端到端联调，不能提前宣称真实手机闭环完成。
+3. 桌面 Hub Relay Transport：加解密、事务Outbox/Inbox、签名HTTP客户端、WSS唤醒、Supervisor自动重连、HTTP补拉、顺序投递、持久化ACK、命令业务映射、加密结果/事件回传、配对二维码和设置页已完成；手机已具备加密Snapshot恢复的校验和应用逻辑，仍需Hub生成Snapshot及本地Relay端到端运行验收。
+4. Relay到真实Agent的消息投递数据库路径和手机密文命令/事件同步核心已打通；仍需将配对页、真实页面状态、SQLCipher和本地Relay/真实Connector联调完成，不能提前宣称真实手机闭环完成。
 5. 腾讯云 SES 邮件 Provider、APNs、个推及华为/小米/OPPO/vivo厂商推送 Worker。
 6. 腾讯云正式部署、备案域名、CLB/KMS/CLS、备份恢复和多节点压测。
 7. iOS CocoaPods、Xcode签名和真机包；当前机器缺少可用 CocoaPods。

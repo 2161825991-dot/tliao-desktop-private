@@ -27,6 +27,32 @@ export const relayEnvelopeSchema = z
 
 export type RelayEnvelope = z.infer<typeof relayEnvelopeSchema>;
 
+export const routedRelayEnvelopeSchema = z
+  .object({
+    route_type: z.string().min(1).max(64),
+    route_key: z.string().min(1).max(256).nullable(),
+    status: z.enum(["queued", "delivered", "expired"]),
+    envelope: relayEnvelopeSchema,
+  })
+  .strict();
+
+export type RoutedRelayEnvelope = z.infer<typeof routedRelayEnvelopeSchema>;
+
+export const eventPageSchema = z
+  .object({
+    events: z.array(routedRelayEnvelopeSchema),
+    latest_seq: z.number().int().min(0),
+  })
+  .strict();
+
+export const bootstrapResponseSchema = z
+  .object({
+    workspace_id: z.string().min(1).max(128),
+    latest_seq: z.number().int().min(0),
+    snapshot: routedRelayEnvelopeSchema.nullable(),
+  })
+  .strict();
+
 export const apiErrorSchema = z
   .object({
     ok: z.literal(false),

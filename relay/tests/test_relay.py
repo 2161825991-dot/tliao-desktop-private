@@ -170,6 +170,38 @@ def test_ciphertext_envelope_matches_wire_schema_and_is_idempotent(client):
         db.close()
 
 
+def test_room_archive_and_restore_are_opaque_command_routes(client):
+    tokens = authenticate(client)
+    paired = pair_devices(client, tokens["access_token"])
+    for counter, action, expected_route in (
+        (1, "archive", "room_archive"),
+        (2, "restore", "room_restore"),
+    ):
+        item = make_envelope(
+            paired["mobile_private"], paired["workspace_id"], "mobile-1", counter
+        )
+        body = raw_json(item)
+        path = f"/v1/rooms/room-1/{action}"
+        response = client.post(
+            path,
+            content=body,
+            headers=signed_headers(
+                paired["mobile_private"],
+                "mobile-1",
+                counter,
+                "POST",
+                path,
+                body,
+                f"room-{action}",
+                tokens["access_token"],
+            ),
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["item"]["route_type"] == expected_route
+        assert response.json()["item"]["route_key"] == "room-1"
+        assert "room-1" not in response.json()["item"]["envelope"]["ciphertext"]
+
+
 def test_envelope_id_conflict_and_counter_replay_are_rejected(client):
     tokens = authenticate(client)
     paired = pair_devices(client, tokens["access_token"])

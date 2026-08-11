@@ -425,6 +425,8 @@ async def claim_pairing(
         "pairing_id": pairing.id,
         "comparison_code": comparison_code,
         "status": "pending_confirmation",
+        "workspace_id": pairing.workspace_id,
+        "hub_device_id": pairing.hub_device_id,
     }
     save_idempotency(db, user.id, request.url.path + ":" + pairing_id, key, raw, 200, payload)
     return payload_response(payload, request)
@@ -762,6 +764,38 @@ async def send_message(
 ):
     ensure_envelope_counter(body, auth)
     return await store_route(request, body, "message", room_id, user, auth, key, db)
+
+
+@app.post("/v1/rooms/{room_id}/archive")
+async def archive_room(
+    room_id: str,
+    body: RelayEnvelopeIn,
+    request: Request,
+    user=Depends(current_user),
+    auth: DeviceAuth = Depends(device_auth),
+    key=Depends(idempotency_key),
+    db: Session = Depends(get_db),
+):
+    ensure_envelope_counter(body, auth)
+    return await store_route(
+        request, body, "room_archive", room_id, user, auth, key, db
+    )
+
+
+@app.post("/v1/rooms/{room_id}/restore")
+async def restore_room(
+    room_id: str,
+    body: RelayEnvelopeIn,
+    request: Request,
+    user=Depends(current_user),
+    auth: DeviceAuth = Depends(device_auth),
+    key=Depends(idempotency_key),
+    db: Session = Depends(get_db),
+):
+    ensure_envelope_counter(body, auth)
+    return await store_route(
+        request, body, "room_restore", room_id, user, auth, key, db
+    )
 
 
 @app.get("/v1/agents")

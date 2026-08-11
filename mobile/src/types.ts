@@ -74,7 +74,8 @@ export interface PairingClaimResult {
   pairing_id: string;
   comparison_code: string;
   status: "pending_confirmation" | "active";
-  workspace_id?: string;
+  workspace_id: string;
+  hub_device_id: string;
 }
 
 export interface PushTokenRegistration {

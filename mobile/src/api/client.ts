@@ -1,5 +1,16 @@
-import { apiErrorSchema } from "@/protocol";
-import type { PairingQrPayload } from "@/protocol";
+import * as Crypto from "expo-crypto";
+import {
+  apiErrorSchema,
+  bootstrapResponseSchema,
+  eventPageSchema,
+  relayEnvelopeSchema,
+} from "@/protocol";
+import type {
+  PairingQrPayload,
+  RelayEnvelope,
+  RoutedRelayEnvelope,
+} from "@/protocol";
+import { secureCore } from "@/crypto/secureCore";
 import { createMutationId } from "@/ids";
 import type {
   Agent,
@@ -9,7 +20,6 @@ import type {
   Page,
   PairingClaimResult,
   PushTokenRegistration,
-  RelayEvent,
   Room,
   TokenBundle,
 } from "@/types";
@@ -51,6 +61,7 @@ interface RequestOptions {
   mutation?: MutationContext;
   signal?: AbortSignal;
   timeoutMs?: number;
+  serializedBody?: string;
 }
 
 export class RelayApiClient {
@@ -149,6 +160,7 @@ export class RelayApiClient {
       mutation,
       signal,
       timeoutMs = 20_000,
+      serializedBody,
     } = options;
     const requestId = mutation?.requestId || createMutationId("request");
     const idempotencyKey = mutation?.idempotencyKey;
@@ -208,7 +220,9 @@ export class RelayApiClient {
           signal: controller.signal,
           cache: "no-store",
         };
-        if (method !== "GET") requestInit.body = JSON.stringify(body ?? {});
+        if (method !== "GET") {
+          requestInit.body = serializedBody ?? JSON.stringify(body ?? {});
+        }
         response = await this.fetchImpl(`${this.baseUrl}${path}`, requestInit);
       } catch (cause) {
         if (didTimeout) {
@@ -334,16 +348,61 @@ export class RelayApiClient {
     });
   }
 
+  async sendEncryptedEnvelope(
+    path: string,
+    envelopeInput: RelayEnvelope,
+    mutation: MutationContext,
+  ): Promise<RoutedRelayEnvelope> {
+    const envelope = relayEnvelopeSchema.parse(envelopeInput);
+    const requestId = mutation.requestId || createMutationId("request");
+    const idempotencyKey = mutation.idempotencyKey;
+    if (!idempotencyKey) {
+      throw new Error(`写请求 ${path} 缺少 Idempotency-Key`);
+    }
+    const serializedBody = JSON.stringify(envelope);
+    const bodySha256 = await Crypto.digestStringAsync(
+      Crypto.CryptoDigestAlgorithm.SHA256,
+      serializedBody,
+      { encoding: Crypto.CryptoEncoding.HEX },
+    );
+    const deviceSignature = await secureCore.signRequest({
+      method: "POST",
+      path,
+      requestId,
+      idempotencyKey,
+      deviceCounter: envelope.device_counter,
+      bodySha256,
+    });
+    const response = await this.request<{
+      ok: true;
+      created: boolean;
+      item: RoutedRelayEnvelope;
+    }>(path, {
+      method: "POST",
+      body: envelope,
+      serializedBody,
+      mutation: {
+        ...mutation,
+        requestId,
+        deviceId: envelope.sender_device_id,
+        deviceCounter: envelope.device_counter,
+        deviceSignature,
+      },
+    });
+    return eventPageSchema.shape.events.element.parse(response.item);
+  }
+
   bootstrap(signal?: AbortSignal) {
-    void signal;
-    return Promise.reject(this.cryptoRequired());
+    return this.request<unknown>("/v1/bootstrap", {
+      ...(signal ? { signal } : {}),
+    }).then((value) => bootstrapResponseSchema.parse(value));
   }
 
   listEvents(afterSeq: number, signal?: AbortSignal) {
-    return this.request<{ events: RelayEvent[] }>(
+    return this.request<unknown>(
       `/v1/events?after_seq=${Math.max(0, afterSeq)}`,
       signal ? { signal } : {},
-    );
+    ).then((value) => eventPageSchema.parse(value));
   }
 
   async listRooms(archived = false, signal?: AbortSignal): Promise<Room[]> {

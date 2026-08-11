@@ -57,6 +57,7 @@ class RelayAdapterTest(unittest.TestCase):
         self.db_path = Path(self.temp.name) / "hub.db"
         self.original_db_path = server.DB_PATH
         self.original_relay_config = server.RELAY_CONFIG
+        self.original_device_secret = server.DEVICE_TOKEN_SECRET
         server.DB_PATH = self.db_path
         server.RELAY_CONFIG = agenthub_relay.RelayConfig()
         server.init_db()
@@ -64,6 +65,7 @@ class RelayAdapterTest(unittest.TestCase):
     def tearDown(self):
         server.DB_PATH = self.original_db_path
         server.RELAY_CONFIG = self.original_relay_config
+        server.DEVICE_TOKEN_SECRET = self.original_device_secret
         self.temp.cleanup()
 
     def connection(self):
@@ -228,6 +230,12 @@ class RelayAdapterTest(unittest.TestCase):
 
     def test_supervisor_pulls_applies_and_acknowledges_with_retry_stable_state(self):
         master = "desktop-keychain-device-secret-" + "s" * 48
+        server.DEVICE_TOKEN_SECRET = master
+        server.RELAY_CONFIG = agenthub_relay.RelayConfig(
+            enabled=True,
+            relay_url="http://127.0.0.1:9999",
+            workspace_id="workspace-test",
+        )
         command = {
             "version": 1,
             "operation_id": "message.supervisor-0001",
@@ -301,6 +309,7 @@ class RelayAdapterTest(unittest.TestCase):
                 self.base_url = "http://127.0.0.1:9999"
                 self.item = item
                 self.acks = []
+                self.sent = []
 
             def pull_envelopes(self, after_seq, counter):
                 self.after_seq = after_seq
@@ -315,8 +324,13 @@ class RelayAdapterTest(unittest.TestCase):
                 self.acks.append((list(envelope_ids), counter, idempotency_key))
                 return {"ok": True, "acknowledged": len(envelope_ids)}
 
-            def send_envelope(self, _envelope, _counter):
-                raise AssertionError("no outbound envelope expected")
+            def send_envelope(self, outbound, counter):
+                self.sent.append((dict(outbound), counter))
+                return {
+                    "item": {
+                        "envelope": {**outbound, "relay_seq": 100 + len(self.sent)}
+                    }
+                }
 
         transport = FakeTransport(hub, inbound)
         supervisor = agenthub_relay_transport.RelaySupervisor(
@@ -329,8 +343,21 @@ class RelayAdapterTest(unittest.TestCase):
         second = supervisor.run_once()
         self.assertEqual(first["applied"], 1)
         self.assertEqual(first["acknowledged"], 1)
+        self.assertEqual(first["delivered"], 2)
         self.assertEqual(second["applied"], 0)
         self.assertEqual(len(transport.acks), 1)
+        self.assertEqual([counter for _item, counter in transport.sent], [1, 2])
+        decrypted_types = []
+        for outbound, _counter in transport.sent:
+            self.assertNotIn("supervisor message", outbound["ciphertext"])
+            plaintext = open_payload(
+                base64.b64decode(outbound["ciphertext"]),
+                content_key=key,
+                nonce=base64.b64decode(outbound["nonce"]),
+                aad=envelope_aad(outbound),
+            )
+            decrypted_types.append(json.loads(plaintext)["type"])
+        self.assertEqual(decrypted_types, ["message.upsert", "command.result"])
         with self.connection() as conn:
             self.assertEqual(
                 conn.execute(

@@ -107,6 +107,16 @@
 - 本里程碑验证：Relay 12项、移动端12项、共享协议/桌面Relay 27项及Hub完整75项
   全部通过；Expo Doctor维持19/20，唯一失败仍是本机未安装CocoaPods，并非代码回归。
 
+### 2026-08-11 桌面业务事件加密回传
+
+- `message.created`、房间创建/设置/归档/恢复及Agent关键状态事件会在原业务事务内，
+  为每台有效手机分别生成`message.upsert`、`room.upsert`或`agent.upsert`密文信封。
+- 手机命令成功或失败后，向发起手机生成独立的`command.result`密文；命令结果与
+  去重状态处于同一SQLite事务。
+- 每台手机使用独立X25519派生密钥、随机nonce和独立设备counter；Outbox只保存
+  密文和路由字段。测试已实际用手机私钥解密回传信封并核对事件类型。
+- 无效或损坏的已配对设备不会回滚本地聊天；后续有效Snapshot负责修复该设备漏掉的投影。
+
 ### 桌面 Hub 数据基础
 
 - 新增 Relay 配置、身份、Outbox、Inbox、游标、已配对手机与命令去重表。
@@ -118,7 +128,7 @@
 
 1. 手机原生 libsodium 模块：共享算法和测试向量已冻结；仍需完成Swift/Kotlin设备密钥生成、X25519、HKDF、XChaCha20-Poly1305、Ed25519签名及WSS挑战签名并在真机跑同一向量。
 2. SQLCipher 本地缓存、密钥轮换、设备撤销后的密钥停止分发和安全删除。
-3. 桌面 Hub Relay Transport：加解密、事务Outbox/Inbox、签名HTTP客户端、WSS唤醒、Supervisor自动重连、HTTP补拉、顺序投递、持久化ACK和命令业务映射已完成；仍需加密结果/业务事件回传、配对二维码和设置页。
+3. 桌面 Hub Relay Transport：加解密、事务Outbox/Inbox、签名HTTP客户端、WSS唤醒、Supervisor自动重连、HTTP补拉、顺序投递、持久化ACK、命令业务映射及加密结果/业务事件回传已完成；仍需配对二维码、设置页和Snapshot恢复。
 4. Relay到真实Agent的消息投递数据库路径已打通；仍需用本地Relay与真实Connector完成端到端联调，不能提前宣称真实手机闭环完成。
 5. 腾讯云 SES 邮件 Provider、APNs、个推及华为/小米/OPPO/vivo厂商推送 Worker。
 6. 腾讯云正式部署、备案域名、CLB/KMS/CLS、备份恢复和多节点压测。

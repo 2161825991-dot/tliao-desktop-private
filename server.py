@@ -116,6 +116,7 @@ from agenthub_relay import (
     ensure_relay_identity,
     ensure_relay_schema,
     relay_command_result,
+    seal_outbound_payload,
     stage_outbound_envelope,
     validate_mobile_command,
 )
@@ -1894,7 +1895,144 @@ def emit_event(conn, event_type, payload, task_id=None):
         "INSERT INTO events(task_id, event_type, payload, created_at) VALUES(?,?,?,?)",
         (task_id, event_type, json.dumps(payload, ensure_ascii=False), created_at),
     )
-    return conn.execute("SELECT last_insert_rowid() AS seq").fetchone()["seq"]
+    event_seq = conn.execute("SELECT last_insert_rowid() AS seq").fetchone()["seq"]
+    queue_relay_event_for_active_mobiles(
+        conn,
+        event_seq=event_seq,
+        event_type=event_type,
+        payload=payload,
+        task_id=task_id,
+        sent_at=created_at,
+    )
+    return event_seq
+
+
+def _relay_room_projection(conn, task_id):
+    row = conn.execute(
+        """
+        SELECT id, title, text, status, priority, participants, archived_at,
+               created_at, updated_at
+        FROM tasks WHERE id=?
+        """,
+        (task_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    room = row_to_dict(row)
+    room["room_id"] = str(room.pop("id"))
+    try:
+        room["agent_ids"] = json.loads(room.pop("participants") or "[]")
+    except (TypeError, ValueError, json.JSONDecodeError):
+        room["agent_ids"] = []
+    return room
+
+
+def _relay_agent_projection(conn, agent_id):
+    row = conn.execute(
+        """
+        SELECT id, name, role, status, enabled, agent_kind, last_seen_at, updated_at
+        FROM agents WHERE id=?
+        """,
+        (agent_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    agent = row_to_dict(row)
+    agent["agent_id"] = agent.pop("id")
+    agent["enabled"] = bool(agent["enabled"])
+    return agent
+
+
+def relay_hub_event(conn, event_seq, event_type, payload, task_id, sent_at):
+    if event_type == "message.created":
+        return {
+            "version": 1,
+            "operation_id": f"event.message.{event_seq}",
+            "type": "message.upsert",
+            "sent_at": sent_at,
+            "payload": {"message": dict(payload)},
+        }
+    if event_type in {
+        "task.created",
+        "task.settings_updated",
+        "task.archived",
+        "task.restored",
+    }:
+        room = _relay_room_projection(conn, task_id or payload.get("task_id"))
+        if room is not None:
+            return {
+                "version": 1,
+                "operation_id": f"event.room.{event_seq}",
+                "type": "room.upsert",
+                "sent_at": sent_at,
+                "payload": {"room": room},
+            }
+    if event_type in {"agent.registered", "agent.heartbeat", "agent.paused", "agent.resumed"}:
+        agent = _relay_agent_projection(conn, payload.get("agent_id"))
+        if agent is not None:
+            return {
+                "version": 1,
+                "operation_id": f"event.agent.{event_seq}",
+                "type": "agent.upsert",
+                "sent_at": sent_at,
+                "payload": {"agent": agent},
+            }
+    return None
+
+
+def queue_relay_payload_for_devices(
+    conn, *, operation_id, payload, kind="event", recipients=None, event_seq=None
+):
+    """Stage one pairwise encrypted copy per active mobile in this transaction."""
+
+    if not RELAY_CONFIG.enabled or not RELAY_CONFIG.workspace_id:
+        return 0
+    if recipients is None:
+        rows = conn.execute(
+            """
+            SELECT device_id FROM paired_mobile_devices
+            WHERE workspace_id=? AND status='active' ORDER BY device_id
+            """,
+            (RELAY_CONFIG.workspace_id,),
+        ).fetchall()
+        recipients = [row["device_id"] for row in rows]
+    queued = 0
+    for recipient in dict.fromkeys(str(value) for value in recipients if value):
+        try:
+            _envelope, created = seal_outbound_payload(
+                conn,
+                master_secret=DEVICE_TOKEN_SECRET,
+                workspace_id=RELAY_CONFIG.workspace_id,
+                recipient_device_id=recipient,
+                operation_id=operation_id,
+                kind=kind,
+                payload=payload,
+                event_seq=event_seq,
+            )
+            queued += int(created)
+        except (ValueError, TypeError):
+            # A corrupt/revoked mobile record must not roll back local chat.
+            # The next valid snapshot will repair a missed projection.
+            continue
+    return queued
+
+
+def queue_relay_event_for_active_mobiles(
+    conn, *, event_seq, event_type, payload, task_id, sent_at
+):
+    if not RELAY_CONFIG.enabled:
+        return 0
+    projected = relay_hub_event(
+        conn, event_seq, event_type, payload, task_id, sent_at
+    )
+    if projected is None:
+        return 0
+    return queue_relay_payload_for_devices(
+        conn,
+        operation_id=projected["operation_id"],
+        payload=projected,
+        event_seq=event_seq,
+    )
 
 
 def emit_event_with_relay_outbox(conn, event_type, payload, task_id=None, relay_envelope=None):
@@ -3380,7 +3518,7 @@ def apply_relay_command(conn, envelope_id, command):
 
     command = validate_mobile_command(command)
     inbox = conn.execute(
-        "SELECT relay_seq, workspace_id FROM relay_inbox WHERE envelope_id=?",
+        "SELECT relay_seq, workspace_id, sender_device_id FROM relay_inbox WHERE envelope_id=?",
         (envelope_id,),
     ).fetchone()
     if inbox is None:
@@ -3439,6 +3577,24 @@ def apply_relay_command(conn, envelope_id, command):
             failure,
             now_iso(),
         )
+        result_event = {
+            "version": 1,
+            "operation_id": "command.result."
+            + hashlib.sha256(command["operation_id"].encode("utf-8")).hexdigest()[:32],
+            "type": "command.result",
+            "sent_at": now_iso(),
+            "payload": {
+                "command_operation_id": command["operation_id"],
+                "status": "failed",
+                "error": failure["error"],
+            },
+        }
+        queue_relay_payload_for_devices(
+            conn,
+            operation_id=result_event["operation_id"],
+            payload=result_event,
+            recipients=[inbox["sender_device_id"]],
+        )
         return {"duplicate": False, "status": "failed", "result": failure}
     else:
         conn.execute("RELEASE SAVEPOINT relay_command_business")
@@ -3452,6 +3608,24 @@ def apply_relay_command(conn, envelope_id, command):
         True,
         success,
         now_iso(),
+    )
+    result_event = {
+        "version": 1,
+        "operation_id": "command.result."
+        + hashlib.sha256(command["operation_id"].encode("utf-8")).hexdigest()[:32],
+        "type": "command.result",
+        "sent_at": now_iso(),
+        "payload": {
+            "command_operation_id": command["operation_id"],
+            "status": "succeeded",
+            "result": success,
+        },
+    }
+    queue_relay_payload_for_devices(
+        conn,
+        operation_id=result_event["operation_id"],
+        payload=result_event,
+        recipients=[inbox["sender_device_id"]],
     )
     return {"duplicate": False, "status": "succeeded", "result": success}
 

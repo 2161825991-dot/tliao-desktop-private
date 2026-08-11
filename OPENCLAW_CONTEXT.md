@@ -173,3 +173,19 @@ t聊是微信式多 Agent 桌面 App：普通用户通过一次性邀请添加 O
 - 固定流程：运行相关测试与敏感信息扫描 → 提交 → 先同步远端 → 普通推送 → 报告分支和提交号。
 - 禁止用 force push 覆盖其他电脑或 Agent 已经推送的提交；发现分叉时先检查差异并安全 rebase/merge。
 - 数据库、日志、Token、私钥、真实邀请、用户聊天内容、虚拟环境、`node_modules`和本机构建缓存不得进入仓库。
+
+## 2026-08-11 双端原生安全核心检查点
+
+- 当前目标：iOS和Android手机都能通过密文Relay直接与桌面真实Agent聊天，体验接近微信；
+  手机不直连桌面管理面，Relay不保存聊天明文。
+- 已新增Expo Inline Module双端源码：iOS使用Swift Sodium 0.11.0/Clibsodium和
+  `WhenUnlockedThisDeviceOnly` Keychain；Android使用LazySodium 5.2.0、JNA 5.19.1
+  和Keystore AES-GCM包裹状态。
+- 两端接口覆盖设备身份、HTTP/WSS签名、X25519+HKDF配对、XChaCha20-Poly1305信封、
+  重试信封复用、计数器和入站签名/重放检查；Hub签名公钥已纳入手机配对状态。
+- Expo预构建和模块发现、Swift语法、TypeScript及18项移动测试通过。项目隔离JDK17
+  和Android命令行工具已准备，Gradle识别minSdk24/compileSdk36/NDK27.1。
+- 当前阻塞：Android SDK/NDK许可必须由用户确认后才能安装并实际编译；iOS需要用户
+  从App Store安装完整Xcode，之后才能解析Swift Package、安装CocoaPods并真机编译。
+- 下一步：取得Android许可确认→安装本地SDK组件→编译并修复Kotlin→固定向量测试；
+  同时继续SQLCipher缓存和本地Relay端到端自动化，不触碰正式桌面App或用户数据。

@@ -65,6 +65,7 @@ export default function PairScreen() {
         hubDeviceId: result.hub_device_id,
         mobileDeviceId: identity.deviceId,
         peerEncryptionPublicKey: qr.hub_public_key,
+        peerSigningPublicKey: qr.hub_signing_public_key,
       });
       const nextWorkspace = {
         workspaceId: result.workspace_id,

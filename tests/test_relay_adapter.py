@@ -25,9 +25,11 @@ from tliao_relay_crypto import (
 )
 
 
+TEST_EPOCH = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+
+
 def timestamp(offset_seconds=0):
-    value = dt.datetime(2026, 8, 11, 8, 0, tzinfo=dt.timezone.utc)
-    return (value + dt.timedelta(seconds=offset_seconds)).isoformat()
+    return (TEST_EPOCH + dt.timedelta(seconds=offset_seconds)).isoformat()
 
 
 def envelope(envelope_id=None, relay_seq=None, counter=1, kind="command"):

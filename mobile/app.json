@@ -34,10 +34,16 @@
         {
           "defaultChannel": "messages"
         }
-      ]
+      ],
+      "./plugins/withTliaoSecureCore"
     ],
     "experiments": {
-      "typedRoutes": true
+      "typedRoutes": true,
+      "inlineModules": {
+        "watchedDirectories": [
+          "native"
+        ]
+      }
     },
     "extra": {
       "router": {}

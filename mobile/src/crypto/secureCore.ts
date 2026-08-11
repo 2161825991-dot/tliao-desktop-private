@@ -22,6 +22,7 @@ export interface PairingKeyInput {
   hubDeviceId: string;
   mobileDeviceId: string;
   peerEncryptionPublicKey: string;
+  peerSigningPublicKey: string;
 }
 
 export interface SealEnvelopeInput {

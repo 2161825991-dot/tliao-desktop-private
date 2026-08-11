@@ -17,6 +17,9 @@ if npm ls @react-native-async-storage/async-storage --depth=0 >/dev/null 2>&1; t
 fi
 
 cd "$ROOT_DIR"
+./tools/check_mobile_native_sources.sh
+
+cd "$ROOT_DIR"
 build/runtime-venv/bin/python -m unittest \
   tests.test_mobile_protocol_contract \
   tests.test_relay_adapter \

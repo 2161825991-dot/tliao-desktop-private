@@ -173,6 +173,23 @@
 - 已核对官方依赖基线：Swift Sodium 0.11.0、LazySodium Android 5.2.0及SQLCipher
   Android 4.17.0；正式引入前仍须在具备工具链的机器执行锁定依赖、编译和固定向量验证。
 
+### 2026-08-11 iOS/Android原生安全核心源码
+
+- Expo SDK 57 Inline Module 已同时发现 `TliaoSecureCore.swift` 和
+  `TliaoSecureCore.kt`；预构建固定接入 Swift Sodium 0.11.0 的 Clibsodium、
+  LazySodium Android 5.2.0和JNA 5.19.1。
+- 两端均实现设备Ed25519/X25519身份、HKDF-SHA256配对密钥、请求/WSS签名、
+  XChaCha20-Poly1305信封、原子设备计数器、重试信封复用、入站签名验证和
+  重放拒绝；私钥与配对内容密钥不返回JavaScript。
+- iOS安全状态进入`WhenUnlockedThisDeviceOnly` Keychain；Android安全状态由
+  Android Keystore AES-GCM密钥包裹并禁止系统备份。手机现在同时保存Hub
+  加密公钥和签名公钥，Hub事件必须先验签再解密。
+- 新增原生源码门禁，检查双端模块发现、固定依赖、Swift语法、Android禁止备份，
+  并拒绝AsyncStorage、Math.random及私钥JS接口回归。
+- 项目隔离JDK 17和Android命令行工具已验证可用；Gradle已解析到minSdk 24、
+  compileSdk/targetSdk 36。实际Kotlin编译在Android官方SDK/NDK许可未接受处停止，
+  没有把许可失败误报成代码通过。iOS仍缺完整Xcode和CocoaPods。
+
 ### 桌面 Hub 数据基础
 
 - 新增 Relay 配置、身份、Outbox、Inbox、游标、已配对手机与命令去重表。
@@ -182,14 +199,17 @@
 
 ## 尚未完成（发布阻塞）
 
-1. 手机原生 libsodium 模块：共享算法和测试向量已冻结；仍需完成Swift/Kotlin设备密钥生成、X25519、HKDF、XChaCha20-Poly1305、Ed25519签名及WSS挑战签名并在真机跑同一向量。
+1. 手机原生libsodium模块源码和依赖接入已完成；仍需接受Android SDK/NDK许可后
+   实际编译Kotlin，并在安装完整Xcode/CocoaPods后实际编译Swift，随后让两台真机
+   跑同一固定测试向量。未经这些证据不能解除发布阻塞。
 2. SQLCipher 本地缓存、游标/队列原子持久化、密钥轮换、设备撤销后的密钥停止分发和安全删除。当前真实页面只使用内存解密投影，退出进程后由Bootstrap重建，尚不满足离线缓存要求。
 3. 桌面 Hub Relay Transport：加解密、事务Outbox/Inbox、签名HTTP客户端、WSS唤醒、Supervisor自动重连、HTTP补拉、顺序投递、持久化ACK、命令业务映射、加密结果/事件回传、配对二维码、逐设备Snapshot和设置页已完成；仍需本地Relay端到端运行及真实网络故障验收。
 4. Relay到真实Agent的消息投递数据库路径、手机配对页、密文命令/事件同步和真实页面投影已打通；仍需SQLCipher、原生安全模块、Development Build及本地Relay/真实Connector联调，不能提前宣称真实手机闭环完成。
 5. 腾讯云 SES 邮件 Provider、APNs、个推及华为/小米/OPPO/vivo厂商推送 Worker。
 6. 腾讯云正式部署、备案域名、CLB/KMS/CLS、备份恢复和多节点压测。
-7. iOS CocoaPods、Xcode签名和真机包；当前机器缺少可用 CocoaPods。
-8. Android JDK/SDK、Gradle签名、R8、厂商推送SDK和真机包；当前机器缺少 Java 工具链。
+7. iOS完整Xcode、CocoaPods、签名和真机包；当前只有Command Line Tools。
+8. Android项目隔离JDK17和命令行工具已准备；仍缺用户接受SDK/NDK许可、安装
+   platform 36/build-tools 36/NDK 27.1/platform-tools，以及模拟器或真机、Gradle签名、R8和厂商推送SDK。
 9. 当前 Expo/React Native 依赖审计仍报告7个中危、14个高危上游/构建链告警；不能执行会降级框架的 `npm audit fix --force`，须等待兼容修复或完成逐项安全评估。
 10. 国内隐私政策、用户协议、公司主体、开发者账号、商店素材、72小时稳定性与真实弱网验收。
 

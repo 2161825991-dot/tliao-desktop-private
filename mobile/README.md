@@ -30,8 +30,9 @@ npm run ios
 - Access Token 只在内存中；冷启动使用 `expo-secure-store` 中的Refresh Token
   轮换并恢复短期会话。Refresh Token写入iOS Keychain / Android Keystore。
   JavaScript不提供私钥读写接口；`src/crypto/secureCore.ts`只暴露固定的
-  原生安全操作和公开身份。必须等原生libsodium模块接入后才允许生成和使用
-  真实设备身份。
+  原生安全操作和公开身份。`native/TliaoSecureCore.swift`和`.kt`分别使用
+  Keychain、Android Keystore及libsodium实现这些操作；没有原生Development
+  Build时继续失败关闭，Expo Go不能处理聊天明文。
 - 离线队列和解密投影当前只在进程内保存正文，项目已移除AsyncStorage依赖，
   避免后续误把消息明文写入普通偏好存储。接入生产前须用通过安全评审的
   SQLCipher原生适配器替换内存缓存；在此之前不能宣称离线或重启恢复完成。
@@ -45,6 +46,7 @@ npm run ios
 已包含邮箱验证码登录、真实扫码认领与桌面确认流程、会话/聊天/Agent密文命令、
 Event游标补拉、逐设备加密Snapshot、幂等离线发送队列、设备/隐私设置，以及共享
 Relay信封和API错误契约校验。Python参考加密实现、固定测试向量和TypeScript规范化
-JSON已经落地。原生加密模块缺失时，设备身份与全部密文操作会在联网前失败关闭。
-推送厂商SDK、原生libsodium、SQLCipher、商店签名和真实端到端联调属于后续
-生产阶段，不能把当前开发壳标记为商店正式版。
+JSON已经落地。iOS/Android原生安全源码、依赖固定、Keychain/Keystore密钥边界、
+签名、密钥协商、密文信封及重放计数器已经接入；当前机器尚未完成原生编译和
+固定向量真机验收。SQLCipher、推送厂商SDK、商店签名和真实端到端联调仍属于
+后续生产阶段，不能把当前开发壳标记为商店正式版。

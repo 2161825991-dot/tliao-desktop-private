@@ -5,6 +5,7 @@
 android/
 ios/
 node_modules/
+.toolchains/
 dist/
 coverage/
 /var/

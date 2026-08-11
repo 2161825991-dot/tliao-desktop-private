@@ -82,6 +82,7 @@ export async function hydrateMobileSync() {
       hubDeviceId: bootstrap.hub_device.device_id,
       mobileDeviceId: identity.deviceId,
       peerEncryptionPublicKey: bootstrap.hub_device.encryption_public_key,
+      peerSigningPublicKey: bootstrap.hub_device.signing_public_key,
     });
     activateMobileSync({
       workspaceId: bootstrap.workspace_id,

@@ -6,11 +6,16 @@ import { AppButton, Card, ErrorNotice, Screen, SectionTitle } from "@/components
 import { publicLinks } from "@/config";
 import { createMutationId } from "@/ids";
 import { useAuthStore } from "@/state/auth";
-import { clearMobileSync, destroyCurrentMobileData } from "@/sync/runtime";
+import {
+  clearMobileSync,
+  destroyCurrentMobileData,
+  useMobileData,
+} from "@/sync/runtime";
 import { colors } from "@/theme";
 
 export default function SettingsScreen() {
   const authLogout = useAuthStore((state) => state.logout);
+  const realtime = useMobileData((state) => state.realtime);
   const devices = useQuery({
     queryKey: ["devices"],
     queryFn: ({ signal }) => api.listDevices(signal),
@@ -55,6 +60,14 @@ export default function SettingsScreen() {
         <SectionTitle title="设置" />
         <Card>
           <Text style={styles.heading}>手机与桌面</Text>
+          <Text style={styles.detail}>
+            实时连接：
+            {realtime === "connected"
+              ? "已连接"
+              : realtime === "connecting"
+                ? "连接中（HTTP补拉仍可用）"
+                : "未连接（使用HTTP补拉）"}
+          </Text>
           <Text style={styles.detail}>绑定新电脑必须扫描桌面端5分钟有效二维码，并在桌面核对6位确认码。</Text>
           <AppButton onPress={() => router.push("/pair")} title="连接桌面 t聊" />
         </Card>

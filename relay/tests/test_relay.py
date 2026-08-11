@@ -500,6 +500,77 @@ def test_websocket_uses_one_time_device_challenge_not_url_token(client):
         }
 
 
+def test_mobile_websocket_skips_other_recipients_and_wakes_for_its_event(client):
+    tokens = authenticate(client)
+    paired = pair_devices(client, tokens["access_token"])
+    mobile_command = make_envelope(
+        paired["mobile_private"],
+        paired["workspace_id"],
+        "mobile-1",
+        1,
+        recipient_id="hub-1",
+    )
+    command_body = raw_json(mobile_command)
+    command_path = "/v1/rooms/room-1/messages"
+    assert client.post(
+        command_path,
+        content=command_body,
+        headers=signed_headers(
+            paired["mobile_private"],
+            "mobile-1",
+            1,
+            "POST",
+            command_path,
+            command_body,
+            "mobile-command-before-event",
+            tokens["access_token"],
+        ),
+    ).status_code == 201
+
+    hub_event = make_envelope(
+        paired["hub_private"],
+        paired["workspace_id"],
+        "hub-1",
+        2,
+        kind="event",
+        recipient_id="mobile-1",
+    )
+    event_body = raw_json(hub_event)
+    event_path = "/v1/hubs/envelopes"
+    assert client.post(
+        event_path,
+        content=event_body,
+        headers=signed_headers(
+            paired["hub_private"],
+            "hub-1",
+            2,
+            "POST",
+            event_path,
+            event_body,
+            "hub-event-after-command",
+            None,
+        ),
+    ).status_code == 201
+
+    with client.websocket_connect("/v1/stream?after_seq=0") as websocket:
+        challenge = websocket.receive_json()
+        proof = (
+            "tliao-ws-v1\n" + challenge["challenge"] + "\nmobile-1"
+        ).encode("utf-8")
+        websocket.send_json(
+            {
+                "device_id": "mobile-1",
+                "signature": b64(paired["mobile_private"].sign(proof)),
+            }
+        )
+        assert websocket.receive_json()["type"] == "ready"
+        wake = websocket.receive_json()
+        assert wake["type"] == "events"
+        assert [item["envelope"]["envelope_id"] for item in wake["items"]] == [
+            hub_event["envelope_id"]
+        ]
+
+
 def test_missing_idempotency_is_rejected(client):
     response = client.post(
         "/v1/auth/email/request-code", json={"email": "person@example.com"}

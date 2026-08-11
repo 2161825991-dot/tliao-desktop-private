@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api, RelayApiError } from "@/api";
+import { getRelayBaseUrl } from "@/config";
 import { secureCore } from "@/crypto/secureCore";
 import type { MobileCommand } from "@/protocol";
 import {
@@ -10,6 +11,7 @@ import { encryptedCache } from "@/storage/encryptedCache";
 import type { SyncSnapshot } from "./cache";
 import { MobileSyncEngine, type ActiveRelayWorkspace } from "./engine";
 import { PersistentSyncCache } from "./persistentCache";
+import { MobileRealtimeClient, type RealtimeState } from "./realtime";
 
 const EMPTY: SyncSnapshot = {
   cursor: 0,
@@ -23,6 +25,7 @@ interface MobileDataState {
   active: boolean;
   syncing: boolean;
   error: string | null;
+  realtime: RealtimeState;
   workspace: ActiveRelayWorkspace | null;
   snapshot: SyncSnapshot;
 }
@@ -31,6 +34,7 @@ export const useMobileData = create<MobileDataState>(() => ({
   active: false,
   syncing: false,
   error: null,
+  realtime: "disconnected",
   workspace: null,
   snapshot: EMPTY,
 }));
@@ -40,6 +44,7 @@ let stopCacheSubscription: (() => void) | null = null;
 let activationVersion = 0;
 let syncWorkflowInFlight: Promise<number> | null = null;
 const retryInFlight = new Map<string, Promise<void>>();
+let realtime: MobileRealtimeClient | null = null;
 
 export async function activateMobileSync(workspace: ActiveRelayWorkspace) {
   const version = ++activationVersion;
@@ -65,9 +70,20 @@ export async function activateMobileSync(workspace: ActiveRelayWorkspace) {
     active: true,
     syncing: false,
     error: null,
+    realtime: "connecting",
     workspace,
     snapshot: cache.read(),
   });
+  realtime?.stop();
+  realtime = new MobileRealtimeClient({
+    relayBaseUrl: getRelayBaseUrl(),
+    workspaceId: workspace.workspaceId,
+    deviceId: workspace.mobileDeviceId,
+    getCursor: () => cache.getCursor(),
+    onWake: () => void syncMobileData().catch(() => {}),
+    onState: (state) => useMobileData.setState({ realtime: state }),
+  });
+  realtime.start();
   return engine;
 }
 
@@ -76,12 +92,15 @@ export function clearMobileSync() {
   stopCacheSubscription?.();
   stopCacheSubscription = null;
   engine = null;
+  realtime?.stop();
+  realtime = null;
   syncWorkflowInFlight = null;
   useOfflineQueue.getState().deactivate();
   useMobileData.setState({
     active: false,
     syncing: false,
     error: null,
+    realtime: "disconnected",
     workspace: null,
     snapshot: EMPTY,
   });

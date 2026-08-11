@@ -1011,6 +1011,7 @@ async def stream_loop(websocket, expected_type=None):
                         "latest_seq": latest,
                     }
                 )
+            if rows:
                 cursor = max(row.relay_seq for row in rows)
             try:
                 message = await asyncio.wait_for(websocket.receive_json(), timeout=2.0)

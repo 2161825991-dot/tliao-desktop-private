@@ -397,6 +397,134 @@ class RelayAdapterTest(unittest.TestCase):
             agenthub_relay.complete_relay_ack(conn, first, timestamp(10))
             self.assertIsNone(agenthub_relay.pending_relay_ack(conn))
 
+    def test_desktop_pairing_confirm_and_revoke_persist_only_public_mobile_identity(self):
+        master = "desktop-keychain-device-secret-" + "p" * 48
+        server.DEVICE_TOKEN_SECRET = master
+        server.RELAY_CONFIG = agenthub_relay.RelayConfig(
+            enabled=True,
+            relay_url="http://127.0.0.1:9999",
+            workspace_id="",
+        )
+        mobile_sign = Ed25519PrivateKey.from_private_bytes(bytes(range(65, 97)))
+        mobile_x = X25519PrivateKey.from_private_bytes(bytes(range(33, 65)))
+        mobile_sign_public = encode_base64(
+            mobile_sign.public_key().public_bytes(
+                serialization.Encoding.Raw, serialization.PublicFormat.Raw
+            )
+        )
+        mobile_x_public = encode_base64(
+            mobile_x.public_key().public_bytes(
+                serialization.Encoding.Raw, serialization.PublicFormat.Raw
+            )
+        )
+        pairing_id = "12345678-1234-4234-8234-123456789abc"
+
+        class FakeTransport:
+            def create_pairing(self, display_name, nonce, idempotency_key):
+                self.created = (display_name, nonce, idempotency_key)
+                return {
+                    "ok": True,
+                    "workspace_id": "workspace-test",
+                    "pairing": {
+                        "version": 1,
+                        "relay_url": "http://127.0.0.1:9999",
+                        "pairing_id": pairing_id,
+                        "hub_public_key": "public-only",
+                        "nonce": nonce,
+                        "expires_at": timestamp(3600),
+                    },
+                }
+
+            def pairing_status(self, requested_id, counter):
+                self.status_request = (requested_id, counter)
+                return {
+                    "pairing_id": pairing_id,
+                    "workspace_id": "workspace-test",
+                    "status": "claimed",
+                    "expires_at": timestamp(3600),
+                    "comparison_code": "123456",
+                    "mobile_device": {
+                        "device_id": "mobile-pairing-test",
+                        "display_name": "测试手机",
+                        "signing_public_key": mobile_sign_public,
+                        "encryption_public_key": mobile_x_public,
+                    },
+                }
+
+            def confirm_pairing(self, requested_id, code, counter, idempotency_key):
+                self.confirmed = (requested_id, code, counter, idempotency_key)
+                return {
+                    "ok": True,
+                    "workspace_id": "workspace-test",
+                    "device_id": "mobile-pairing-test",
+                    "status": "active",
+                }
+
+            def revoke_mobile_device(self, device_id, counter, idempotency_key):
+                self.revoked = (device_id, counter, idempotency_key)
+                return {"device_id": device_id, "status": "revoked"}
+
+        transport = FakeTransport()
+        original_transport = server.relay_transport_client
+        original_start = server.start_relay_supervisor
+        server.relay_transport_client = lambda: transport
+        server.start_relay_supervisor = lambda: None
+
+        class FakeHandler:
+            headers = {"Idempotency-Key": "pairing.create.test-0001"}
+            response = None
+
+            def __init__(self):
+                self.body = {"display_name": "Test Hub"}
+
+            def read_json(self):
+                return self.body
+
+            def send_json(self, payload, status=200, **_kwargs):
+                self.response = (status, payload)
+                return payload
+
+        for name in (
+            "_mobile_relay_counter",
+            "_sync_mobile_relay_pairing",
+            "handle_create_mobile_relay_pairing",
+            "handle_mobile_relay_pairing_status",
+            "handle_confirm_mobile_relay_pairing",
+            "handle_revoke_mobile_relay_device",
+        ):
+            setattr(FakeHandler, name, getattr(server.HubHandler, name))
+
+        handler = FakeHandler()
+        try:
+            handler.handle_create_mobile_relay_pairing()
+            self.assertEqual(handler.response[0], 201)
+            handler.handle_mobile_relay_pairing_status(pairing_id)
+            handler.body = {"comparison_code": "123456"}
+            handler.handle_confirm_mobile_relay_pairing(pairing_id)
+            handler.handle_revoke_mobile_relay_device("mobile-pairing-test")
+        finally:
+            server.relay_transport_client = original_transport
+            server.start_relay_supervisor = original_start
+
+        with self.connection() as conn:
+            pairing = conn.execute(
+                "SELECT status, workspace_id FROM relay_pairings WHERE pairing_id=?",
+                (pairing_id,),
+            ).fetchone()
+            mobile = conn.execute(
+                "SELECT * FROM paired_mobile_devices WHERE device_id='mobile-pairing-test'"
+            ).fetchone()
+            self.assertEqual(pairing["status"], "confirmed")
+            self.assertEqual(pairing["workspace_id"], "workspace-test")
+            self.assertEqual(mobile["status"], "revoked")
+            self.assertEqual(mobile["ed25519_public_key"], mobile_sign_public)
+            self.assertEqual(mobile["x25519_public_key"], mobile_x_public)
+            self.assertNotIn("private", mobile.keys())
+            self.assertEqual(
+                conn.execute("SELECT device_counter FROM relay_identity WHERE id=1").fetchone()[0],
+                2,
+            )
+
     def test_keychain_master_secret_derives_stable_domain_separated_identity(self):
         first = agenthub_relay.derive_relay_identity("m" * 64)
         second = agenthub_relay.derive_relay_identity("m" * 64)

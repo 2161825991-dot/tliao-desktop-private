@@ -329,21 +329,30 @@ async def create_pairing(
     )
     hub = db.get(models.Device, body.device_id)
     if hub:
-        raise RelayError(409, "device_id_conflict", "Device ID is already registered")
-    workspace = models.Workspace(owner_user_id=None)
-    db.add(workspace)
-    db.flush()
-    hub = models.Device(
-        id=body.device_id,
-        user_id=None,
-        workspace_id=workspace.id,
-        device_type="hub",
-        display_name=body.display_name,
-        signing_public_key=body.signing_public_key,
-        encryption_public_key=body.encryption_public_key,
-        active=False,
-    )
-    db.add(hub)
+        if (
+            hub.device_type != "hub"
+            or hub.revoked_at
+            or hub.signing_public_key != body.signing_public_key
+            or hub.encryption_public_key != body.encryption_public_key
+        ):
+            raise RelayError(409, "device_id_conflict", "Device ID is already registered")
+        workspace = db.get(models.Workspace, hub.workspace_id)
+        hub.display_name = body.display_name
+    else:
+        workspace = models.Workspace(owner_user_id=None)
+        db.add(workspace)
+        db.flush()
+        hub = models.Device(
+            id=body.device_id,
+            user_id=None,
+            workspace_id=workspace.id,
+            device_type="hub",
+            display_name=body.display_name,
+            signing_public_key=body.signing_public_key,
+            encryption_public_key=body.encryption_public_key,
+            active=False,
+        )
+        db.add(hub)
     pairing = models.Pairing(
         workspace_id=workspace.id,
         hub_device_id=hub.id,
@@ -363,7 +372,7 @@ async def create_pairing(
         "expires_at": pairing.expires_at.isoformat(),
         "hub_signature": body.hub_signature,
     }
-    payload = {"ok": True, "pairing": qr}
+    payload = {"ok": True, "workspace_id": workspace.id, "pairing": qr}
     save_idempotency(db, scope, request.url.path, key, raw, 201, payload)
     return payload_response(payload, request, 201)
 
@@ -490,6 +499,7 @@ def pairing_status(
         )
     return {
         "pairing_id": pairing.id,
+        "workspace_id": pairing.workspace_id,
         "status": pairing.status,
         "expires_at": pairing.expires_at.isoformat(),
         "comparison_code": comparison_code,
@@ -831,6 +841,36 @@ async def hub_ack(
     auth.device.last_counter = auth.counter
     db.commit()
     payload = {"ok": True, "acknowledged": count}
+    save_idempotency(db, auth.device.id, request.url.path, key, raw, 200, payload)
+    return payload_response(payload, request)
+
+
+@app.delete("/v1/hubs/devices/{device_id}")
+async def hub_revoke_mobile_device(
+    device_id: str,
+    request: Request,
+    auth: DeviceAuth = Depends(hub_device_auth),
+    key=Depends(idempotency_key),
+    db: Session = Depends(get_db),
+):
+    raw = await raw_body(request)
+    replay = idempotency_replay(db, auth.device.id, request.url.path, key, raw)
+    if replay:
+        return replay
+    if auth.counter <= auth.device.last_counter:
+        raise RelayError(409, "device_counter_replay", "Device counter has already been used")
+    mobile = db.get(models.Device, device_id)
+    if (
+        not mobile
+        or mobile.device_type != "mobile"
+        or mobile.workspace_id != auth.device.workspace_id
+    ):
+        raise RelayError(404, "device_not_found", "Mobile device was not found")
+    mobile.active = False
+    mobile.revoked_at = utcnow()
+    auth.device.last_counter = auth.counter
+    db.commit()
+    payload = {"ok": True, "device_id": mobile.id, "status": "revoked"}
     save_idempotency(db, auth.device.id, request.url.path, key, raw, 200, payload)
     return payload_response(payload, request)
 

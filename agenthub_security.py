@@ -418,6 +418,9 @@ def request_body_limit(path):
 
 
 REQUEST_FIELD_RULES = (
+    (r"/api/mobile-relay/pairings", {"display_name"}),
+    (r"/api/mobile-relay/pairings/[A-Za-z0-9-]+/confirm", {"comparison_code"}),
+    (r"/api/mobile-relay/devices/[A-Za-z0-9._:-]+", set()),
     (r"/api/security/lockdown", {"enabled", "reason"}),
     (
         r"/api/invites",

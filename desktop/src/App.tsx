@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   archiveTask,
   actOnInvite,
+  confirmMobileRelayPairing,
+  createMobileRelayPairing,
   createPairingInvite,
   createInvite,
   createTask,
@@ -11,18 +13,23 @@ import {
   listInvites,
   listMessages,
   listTasks,
+  getMobileRelayStatus,
   pingAgent,
   repairAgent,
   removeAgent,
   renameAgent,
+  refreshMobileRelayPairing,
   restoreTask,
   sendMessage,
   setAgentEnabled,
+  revokeMobileRelayDevice,
   type Agent,
   type ChatMessage,
   type Task,
   type Invite,
+  type MobileRelayStatus,
 } from "./api";
+import QRCode from "qrcode";
 import { MutationGate } from "./mutationGate";
 import {
   checkUpdate,
@@ -998,7 +1005,51 @@ function SettingsView({
   onError: (value: string | null) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [relay, setRelay] = useState<MobileRelayStatus | null>(null);
+  const [pairingQr, setPairingQr] = useState<string | null>(null);
   const actionGate = useRef(new MutationGate());
+  const refreshRelay = useCallback(async () => {
+    const next = await getMobileRelayStatus();
+    setRelay(next);
+    return next;
+  }, []);
+
+  useEffect(() => {
+    if (status.phase !== "running" || !status.authenticated) return;
+    void refreshRelay().catch((cause) => onError(errorText(cause)));
+  }, [onError, refreshRelay, status.authenticated, status.phase]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const qr = relay?.pairing?.qr;
+    if (!qr) {
+      setPairingQr(null);
+      return;
+    }
+    void QRCode.toDataURL(JSON.stringify(qr), {
+      errorCorrectionLevel: "M",
+      margin: 1,
+      width: 220,
+    })
+      .then((value) => {
+        if (!cancelled) setPairingQr(value);
+      })
+      .catch((cause) => onError(errorText(cause)));
+    return () => {
+      cancelled = true;
+    };
+  }, [onError, relay?.pairing?.qr]);
+
+  useEffect(() => {
+    const pairing = relay?.pairing;
+    if (!pairing || pairing.status === "confirmed") return;
+    const timer = window.setInterval(() => {
+      void refreshMobileRelayPairing(pairing.pairing_id)
+        .then(refreshRelay)
+        .catch(() => undefined);
+    }, 2_000);
+    return () => window.clearInterval(timer);
+  }, [refreshRelay, relay?.pairing]);
   const update = async (action: () => Promise<void>) => {
     await actionGate.current.run("settings.update", async () => {
       setBusy(true);
@@ -1033,6 +1084,84 @@ function SettingsView({
           void update(async () => onStatus(await setAgentPlaneEnabled(enabled)))
         }
       />
+      <div className="settings-section">
+        <h3>连接手机</h3>
+        {!relay?.enabled ? (
+          <p>当前版本尚未启用本地 Relay。启用后可在这里生成 5 分钟有效的手机配对码。</p>
+        ) : (
+          <>
+            <p>
+              Relay：{relay.supervisor.state} · {relay.relay_url || "本地服务"}
+            </p>
+            {!relay.pairing ? (
+              <button
+                className="secondary-button"
+                disabled={busy}
+                onClick={() =>
+                  void update(async () => {
+                    await createMobileRelayPairing("t聊桌面");
+                    await refreshRelay();
+                  })
+                }
+                type="button"
+              >连接新手机</button>
+            ) : (
+              <div className="mobile-pairing-card">
+                {pairingQr && (
+                  <img alt="t聊手机配对二维码" height="220" src={pairingQr} width="220" />
+                )}
+                <div>
+                  <strong>
+                    {relay.pairing.status === "claimed" ? "请核对两端确认码" : "请用手机扫码"}
+                  </strong>
+                  {relay.pairing.comparison_code && (
+                    <div className="comparison-code">{relay.pairing.comparison_code}</div>
+                  )}
+                  <p>二维码将在 {formatTime(relay.pairing.expires_at)} 失效。</p>
+                  <div className="action-row">
+                    <button
+                      className="secondary-button"
+                      disabled={busy}
+                      onClick={() => void update(async () => { await refreshMobileRelayPairing(relay.pairing!.pairing_id); await refreshRelay(); })}
+                      type="button"
+                    >刷新状态</button>
+                    {relay.pairing.status === "claimed" && relay.pairing.comparison_code && (
+                      <button
+                        className="primary-button"
+                        disabled={busy}
+                        onClick={() =>
+                          void update(async () => {
+                            await confirmMobileRelayPairing(
+                              relay.pairing!.pairing_id,
+                              relay.pairing!.comparison_code!,
+                            );
+                            await refreshRelay();
+                          })
+                        }
+                        type="button"
+                      >确认绑定</button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+            {relay.devices.filter((device) => device.status === "active").map((device) => (
+              <div className="mobile-device-row" key={device.device_id}>
+                <span><strong>{device.display_name || "手机"}</strong><small>{device.device_id}</small></span>
+                <button
+                  className="danger-button"
+                  disabled={busy}
+                  onClick={() => {
+                    if (!window.confirm(`确定撤销 ${device.display_name || "这台手机"}？`)) return;
+                    void update(async () => { await revokeMobileRelayDevice(device.device_id); await refreshRelay(); });
+                  }}
+                  type="button"
+                >撤销</button>
+              </div>
+            ))}
+          </>
+        )}
+      </div>
       <div className="settings-section">
         <h3>数据与日志</h3>
         <p>数据库：{config?.dataDirectory || "正在读取"}</p>

@@ -8,7 +8,13 @@ vi.mock("./runtime", () => ({
   })),
 }));
 
-import { adminApi, sendMessage } from "./api";
+import {
+  adminApi,
+  confirmMobileRelayPairing,
+  createMobileRelayPairing,
+  revokeMobileRelayDevice,
+  sendMessage,
+} from "./api";
 
 describe("admin API mutation protection", () => {
   beforeEach(() => {
@@ -38,6 +44,31 @@ describe("admin API mutation protection", () => {
     expect(headers.get("Idempotency-Key")).toBe("message.fixed-1234");
     expect(headers.get("X-Request-ID")).toMatch(/^request\./);
     expect(body.client_message_id).toBe("message.fixed-1234");
+  });
+
+  it("uses fixed admin routes and caller idempotency for mobile pairing lifecycle", async () => {
+    await createMobileRelayPairing("Test Hub", "pairing.create.fixed-1");
+    await confirmMobileRelayPairing(
+      "12345678-1234-4234-8234-123456789abc",
+      "123456",
+      "pairing.confirm.fixed-1",
+    );
+    await revokeMobileRelayDevice("mobile-1", "device.revoke.fixed-1");
+    const calls = vi.mocked(fetch).mock.calls;
+    expect(calls.map(([url]) => String(url))).toEqual([
+      expect.stringContaining("/admin/v1/mobile-relay/pairings"),
+      expect.stringContaining(
+        "/admin/v1/mobile-relay/pairings/12345678-1234-4234-8234-123456789abc/confirm",
+      ),
+      expect.stringContaining("/admin/v1/mobile-relay/devices/mobile-1"),
+    ]);
+    expect(
+      calls.map(([, init]) => new Headers(init?.headers).get("Idempotency-Key")),
+    ).toEqual([
+      "pairing.create.fixed-1",
+      "pairing.confirm.fixed-1",
+      "device.revoke.fixed-1",
+    ]);
   });
 
   it("reuses request and idempotency identifiers across one 401 retry", async () => {

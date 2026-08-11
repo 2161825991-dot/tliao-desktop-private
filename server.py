@@ -111,8 +111,10 @@ from agenthub_license import (
 )
 from agenthub_relay import (
     RelayConfig,
+    allocate_relay_device_counter,
     claim_relay_command,
     complete_relay_command,
+    decode_base64,
     ensure_relay_identity,
     ensure_relay_schema,
     relay_command_result,
@@ -1985,7 +1987,10 @@ def queue_relay_payload_for_devices(
 ):
     """Stage one pairwise encrypted copy per active mobile in this transaction."""
 
-    if not RELAY_CONFIG.enabled or not RELAY_CONFIG.workspace_id:
+    if not RELAY_CONFIG.enabled:
+        return 0
+    workspace_id = relay_workspace_id(conn)
+    if not workspace_id:
         return 0
     if recipients is None:
         rows = conn.execute(
@@ -1993,7 +1998,7 @@ def queue_relay_payload_for_devices(
             SELECT device_id FROM paired_mobile_devices
             WHERE workspace_id=? AND status='active' ORDER BY device_id
             """,
-            (RELAY_CONFIG.workspace_id,),
+            (workspace_id,),
         ).fetchall()
         recipients = [row["device_id"] for row in rows]
     queued = 0
@@ -2002,7 +2007,7 @@ def queue_relay_payload_for_devices(
             _envelope, created = seal_outbound_payload(
                 conn,
                 master_secret=DEVICE_TOKEN_SECRET,
-                workspace_id=RELAY_CONFIG.workspace_id,
+                workspace_id=workspace_id,
                 recipient_device_id=recipient,
                 operation_id=operation_id,
                 kind=kind,
@@ -2072,11 +2077,32 @@ def initialize_relay_identity():
     return identity.public_record()
 
 
+def relay_transport_client():
+    if not RELAY_CONFIG.enabled or not RELAY_CONFIG.relay_url:
+        raise ValueError("手机连接尚未启用")
+    from agenthub_relay import derive_relay_identity
+    from agenthub_relay_transport import RelayHttpTransport, RelayRequestSigner
+
+    identity = derive_relay_identity(DEVICE_TOKEN_SECRET)
+    return RelayHttpTransport(
+        RELAY_CONFIG.relay_url, RelayRequestSigner(identity)
+    )
+
+
+def relay_workspace_id(conn):
+    row = conn.execute(
+        "SELECT workspace_id FROM relay_identity WHERE id=1"
+    ).fetchone()
+    return str((row["workspace_id"] if row else None) or RELAY_CONFIG.workspace_id or "")
+
+
 def start_relay_supervisor():
     """Start the opt-in Relay worker without affecting the local Hub path."""
 
     global RELAY_SUPERVISOR
-    if not RELAY_CONFIG.enabled or not RELAY_CONFIG.workspace_id:
+    if RELAY_SUPERVISOR is not None and RELAY_SUPERVISOR.status.get("state") != "stopped":
+        return RELAY_SUPERVISOR
+    if not RELAY_CONFIG.enabled:
         return None
     from agenthub_relay import derive_relay_identity
     from agenthub_relay_transport import (
@@ -2085,6 +2111,9 @@ def start_relay_supervisor():
         RelaySupervisor,
     )
 
+    with db() as conn:
+        if not relay_workspace_id(conn):
+            return None
     identity = derive_relay_identity(DEVICE_TOKEN_SECRET)
     transport = RelayHttpTransport(
         RELAY_CONFIG.relay_url, RelayRequestSigner(identity)
@@ -3755,6 +3784,14 @@ class HubHandler(BaseHTTPRequestHandler):
             if method == "GET" and path == "/status":
                 self.require_auth(admin=True)
                 return self.handle_status()
+            if method == "GET" and path == "/api/mobile-relay/status":
+                self.require_auth(admin=True)
+                return self.handle_mobile_relay_status()
+            if method == "GET" and re.fullmatch(
+                r"/api/mobile-relay/pairings/[A-Za-z0-9-]+", path
+            ):
+                self.require_auth(admin=True)
+                return self.handle_mobile_relay_pairing_status(path.split("/")[4])
             if method == "POST" and path == ADMIN_SESSION_BOOTSTRAP_PATH:
                 return self.handle_session_bootstrap()
             if method == "GET" and path == ADMIN_SESSION_CONSUME_PATH:
@@ -3823,6 +3860,14 @@ class HubHandler(BaseHTTPRequestHandler):
                 return self.handle_chat_messages(task_id, query)
 
             if method == "POST":
+                if path == "/api/mobile-relay/pairings":
+                    self.require_auth(admin=True)
+                    return self.handle_create_mobile_relay_pairing()
+                if re.fullmatch(
+                    r"/api/mobile-relay/pairings/[A-Za-z0-9-]+/confirm", path
+                ):
+                    self.require_auth(admin=True)
+                    return self.handle_confirm_mobile_relay_pairing(path.split("/")[4])
                 if re.fullmatch(r"/api/invites/[A-Za-z0-9_-]+/claim", path):
                     return self.handle_claim_invite(path.split("/")[3])
                 if re.fullmatch(r"/api/invites/[A-Za-z0-9_-]+/progress", path):
@@ -3960,6 +4005,12 @@ class HubHandler(BaseHTTPRequestHandler):
                 self.require_auth(admin=True)
                 task_id = int(path.split("/")[3])
                 return self.handle_delete_task(task_id)
+
+            if method == "DELETE" and re.fullmatch(
+                r"/api/mobile-relay/devices/[A-Za-z0-9._:-]+", path
+            ):
+                self.require_auth(admin=True)
+                return self.handle_revoke_mobile_relay_device(path.split("/")[4])
 
             if method == "PATCH" and re.fullmatch(r"/api/agents/[^/]+/name", path):
                 agent_id = path.split("/")[3]
@@ -4707,6 +4758,316 @@ class HubHandler(BaseHTTPRequestHandler):
                 "security": current_security_state,
             }
         )
+
+    def _mobile_relay_counter(self):
+        with db() as conn:
+            row = conn.execute(
+                "SELECT device_counter FROM relay_identity WHERE id=1"
+            ).fetchone()
+        return max(1, int(row["device_counter"] if row else 0))
+
+    def _sync_mobile_relay_pairing(self, pairing_id):
+        remote = relay_transport_client().pairing_status(
+            pairing_id, self._mobile_relay_counter()
+        )
+        status = str(remote.get("status") or "")
+        if status not in {"pending", "claimed", "confirmed"}:
+            raise ValueError("配对状态无效或已过期")
+        workspace_id = str(remote.get("workspace_id") or "")
+        if not workspace_id:
+            raise ValueError("Relay 未返回工作区")
+        mobile = remote.get("mobile_device")
+        comparison_code = remote.get("comparison_code")
+        if comparison_code is not None and not re.fullmatch(r"\d{6}", str(comparison_code)):
+            raise ValueError("Relay 返回的确认码无效")
+        if mobile is not None:
+            if not isinstance(mobile, dict):
+                raise ValueError("Relay 返回的手机身份无效")
+            device_id = str(mobile.get("device_id") or "")
+            signing_key = str(mobile.get("signing_public_key") or "")
+            encryption_key = str(mobile.get("encryption_public_key") or "")
+            if not device_id or len(device_id) > 128:
+                raise ValueError("Relay 返回的手机ID无效")
+            decode_base64(signing_key, expected_length=32)
+            decode_base64(encryption_key, expected_length=32)
+        now = now_iso()
+        with db() as conn:
+            with immediate_transaction(conn):
+                conn.execute(
+                    "UPDATE relay_identity SET workspace_id=?, updated_at=? WHERE id=1",
+                    (workspace_id, now),
+                )
+                conn.execute(
+                    """
+                    UPDATE relay_pairings SET workspace_id=?, status=?, comparison_code=?,
+                      mobile_device_id=?, updated_at=? WHERE pairing_id=?
+                    """,
+                    (
+                        workspace_id,
+                        status,
+                        str(comparison_code) if comparison_code is not None else None,
+                        str(mobile.get("device_id")) if mobile else None,
+                        now,
+                        pairing_id,
+                    ),
+                )
+                if mobile:
+                    conn.execute(
+                        """
+                        INSERT INTO paired_mobile_devices(
+                          device_id, workspace_id, display_name, key_id,
+                          ed25519_public_key, x25519_public_key, status,
+                          created_at, updated_at
+                        ) VALUES(?,?,?,?,?,?,?, ?,?)
+                        ON CONFLICT(device_id) DO UPDATE SET
+                          workspace_id=excluded.workspace_id,
+                          display_name=excluded.display_name,
+                          key_id=excluded.key_id,
+                          ed25519_public_key=excluded.ed25519_public_key,
+                          x25519_public_key=excluded.x25519_public_key,
+                          status=excluded.status,
+                          updated_at=excluded.updated_at
+                        """,
+                        (
+                            mobile["device_id"],
+                            workspace_id,
+                            str(mobile.get("display_name") or "手机")[:120],
+                            "pairwise-v1",
+                            mobile["signing_public_key"],
+                            mobile["encryption_public_key"],
+                            "active" if status == "confirmed" else "pending",
+                            now,
+                            now,
+                        ),
+                    )
+        return remote
+
+    def handle_mobile_relay_status(self):
+        with db() as conn:
+            identity = row_to_dict(
+                conn.execute(
+                    """
+                    SELECT device_id, workspace_id, enabled, relay_url, updated_at
+                    FROM relay_identity WHERE id=1
+                    """
+                ).fetchone()
+            )
+            devices = [
+                row_to_dict(row)
+                for row in conn.execute(
+                    """
+                    SELECT device_id, display_name, status, last_seen_at,
+                           created_at, updated_at, revoked_at
+                    FROM paired_mobile_devices ORDER BY created_at DESC
+                    """
+                ).fetchall()
+            ]
+            pairing = row_to_dict(
+                conn.execute(
+                    """
+                    SELECT pairing_id, status, comparison_code, mobile_device_id,
+                           expires_at, confirmed_at, qr_json
+                    FROM relay_pairings
+                    WHERE status IN ('pending','claimed')
+                    ORDER BY created_at DESC LIMIT 1
+                    """
+                ).fetchone()
+            )
+        if pairing and pairing.get("qr_json"):
+            pairing["qr"] = json.loads(pairing.pop("qr_json"))
+        supervisor = RELAY_SUPERVISOR.status if RELAY_SUPERVISOR else {"state": "stopped"}
+        self.send_json(
+            {
+                "ok": True,
+                "enabled": bool(RELAY_CONFIG.enabled),
+                "relay_url": RELAY_CONFIG.relay_url or None,
+                "identity": identity,
+                "supervisor": supervisor,
+                "devices": devices,
+                "pairing": pairing,
+            }
+        )
+
+    def handle_create_mobile_relay_pairing(self):
+        data = self.read_json()
+        display_name = str(data.get("display_name") or socket.gethostname() or "t聊桌面")[:120]
+        idempotency_key = str(self.headers.get("Idempotency-Key") or "")
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{8,160}", idempotency_key):
+            raise ValueError("缺少有效的幂等编号")
+        nonce_bytes = hmac.new(
+            DEVICE_TOKEN_SECRET.encode("utf-8"),
+            ("relay-pairing:" + idempotency_key).encode("utf-8"),
+            hashlib.sha256,
+        ).digest()[:24]
+        nonce = base64.b64encode(nonce_bytes).decode("ascii")
+        response = relay_transport_client().create_pairing(
+            display_name, nonce, idempotency_key
+        )
+        pairing = response.get("pairing") if isinstance(response, dict) else None
+        workspace_id = str(response.get("workspace_id") or "") if isinstance(response, dict) else ""
+        if not isinstance(pairing, dict) or not workspace_id:
+            raise ValueError("Relay 配对响应无效")
+        pairing_id = str(pairing.get("pairing_id") or "")
+        expires_at = str(pairing.get("expires_at") or "")
+        if not re.fullmatch(r"[A-Za-z0-9-]{8,128}", pairing_id):
+            raise ValueError("Relay 配对ID无效")
+        dt.datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+        now = now_iso()
+        with db() as conn:
+            with immediate_transaction(conn):
+                ensure_relay_identity(
+                    conn,
+                    DEVICE_TOKEN_SECRET,
+                    relay_url=RELAY_CONFIG.relay_url,
+                    workspace_id=workspace_id,
+                    enabled=True,
+                )
+                conn.execute(
+                    """
+                    INSERT INTO relay_pairings(
+                      pairing_id, workspace_id, status, qr_json, expires_at,
+                      created_at, updated_at
+                    ) VALUES(?,?, 'pending', ?,?,?,?)
+                    ON CONFLICT(pairing_id) DO UPDATE SET
+                      qr_json=excluded.qr_json,
+                      workspace_id=excluded.workspace_id,
+                      updated_at=excluded.updated_at
+                    """,
+                    (
+                        pairing_id,
+                        workspace_id,
+                        json.dumps(pairing, ensure_ascii=False),
+                        expires_at,
+                        now,
+                        now,
+                    ),
+                )
+        self.send_json(
+            {"ok": True, "pairing_id": pairing_id, "qr": pairing, "status": "pending"},
+            status=201,
+        )
+
+    def handle_mobile_relay_pairing_status(self, pairing_id):
+        remote = self._sync_mobile_relay_pairing(pairing_id)
+        self.send_json({"ok": True, **remote})
+
+    def handle_confirm_mobile_relay_pairing(self, pairing_id):
+        data = self.read_json()
+        supplied_code = str(data.get("comparison_code") or "")
+        remote = self._sync_mobile_relay_pairing(pairing_id)
+        if remote.get("status") == "confirmed":
+            start_relay_supervisor()
+            return self.send_json({"ok": True, **remote})
+        if supplied_code != str(remote.get("comparison_code") or ""):
+            raise ValueError("6位确认码不一致")
+        now = now_iso()
+        with db() as conn:
+            with immediate_transaction(conn):
+                pairing = conn.execute(
+                    "SELECT * FROM relay_pairings WHERE pairing_id=?", (pairing_id,)
+                ).fetchone()
+                if pairing is None or not pairing["mobile_device_id"]:
+                    raise ValueError("手机尚未认领此二维码")
+                blocking = conn.execute(
+                    """
+                    SELECT 1 FROM relay_outbox
+                    WHERE status IN ('queued','sending','failed') LIMIT 1
+                    """
+                ).fetchone() or conn.execute(
+                    "SELECT 1 FROM relay_inbox WHERE ack_counter IS NOT NULL AND acknowledged_at IS NULL LIMIT 1"
+                ).fetchone()
+                if blocking:
+                    raise ValueError("Relay仍有待发送数据，请稍后确认")
+                counter = pairing["confirm_counter"]
+                request_key = pairing["confirm_idempotency_key"]
+                if counter is None:
+                    counter = allocate_relay_device_counter(conn)
+                    request_key = "pairing.confirm." + pairing_id
+                    conn.execute(
+                        """
+                        UPDATE relay_pairings SET confirm_counter=?,
+                          confirm_idempotency_key=?, updated_at=? WHERE pairing_id=?
+                        """,
+                        (counter, request_key, now, pairing_id),
+                    )
+        confirmed = relay_transport_client().confirm_pairing(
+            pairing_id, supplied_code, int(counter), str(request_key)
+        )
+        workspace_id = str(confirmed.get("workspace_id") or remote.get("workspace_id") or "")
+        mobile_device_id = str(confirmed.get("device_id") or "")
+        if not workspace_id or not mobile_device_id:
+            raise ValueError("Relay 确认响应无效")
+        with db() as conn:
+            with immediate_transaction(conn):
+                conn.execute(
+                    """
+                    UPDATE relay_pairings SET status='confirmed', workspace_id=?,
+                      mobile_device_id=?, confirmed_at=?, updated_at=?, last_error=NULL
+                    WHERE pairing_id=?
+                    """,
+                    (workspace_id, mobile_device_id, now, now, pairing_id),
+                )
+                conn.execute(
+                    """
+                    UPDATE paired_mobile_devices SET status='active', updated_at=?
+                    WHERE device_id=? AND workspace_id=?
+                    """,
+                    (now, mobile_device_id, workspace_id),
+                )
+                conn.execute(
+                    "UPDATE relay_identity SET workspace_id=?, updated_at=? WHERE id=1",
+                    (workspace_id, now),
+                )
+        start_relay_supervisor()
+        self.send_json({"ok": True, **confirmed})
+
+    def handle_revoke_mobile_relay_device(self, device_id):
+        now = now_iso()
+        with db() as conn:
+            with immediate_transaction(conn):
+                row = conn.execute(
+                    "SELECT * FROM paired_mobile_devices WHERE device_id=?", (device_id,)
+                ).fetchone()
+                if row is None:
+                    raise ValueError("手机设备不存在")
+                if row["status"] == "revoked":
+                    return self.send_json({"ok": True, "device_id": device_id, "status": "revoked"})
+                blocking = conn.execute(
+                    """
+                    SELECT 1 FROM relay_outbox
+                    WHERE status IN ('queued','sending','failed') LIMIT 1
+                    """
+                ).fetchone() or conn.execute(
+                    "SELECT 1 FROM relay_inbox WHERE ack_counter IS NOT NULL AND acknowledged_at IS NULL LIMIT 1"
+                ).fetchone()
+                if blocking:
+                    raise ValueError("Relay仍有待发送数据，请稍后撤销")
+                counter = row["revoke_counter"]
+                request_key = row["revoke_idempotency_key"]
+                if counter is None:
+                    counter = allocate_relay_device_counter(conn)
+                    request_key = "device.revoke." + hashlib.sha256(
+                        device_id.encode("utf-8")
+                    ).hexdigest()[:32]
+                    conn.execute(
+                        """
+                        UPDATE paired_mobile_devices SET revoke_counter=?,
+                          revoke_idempotency_key=?, updated_at=? WHERE device_id=?
+                        """,
+                        (counter, request_key, now, device_id),
+                    )
+        response = relay_transport_client().revoke_mobile_device(
+            device_id, int(counter), str(request_key)
+        )
+        with db() as conn:
+            conn.execute(
+                """
+                UPDATE paired_mobile_devices SET status='revoked', revoked_at=?, updated_at=?
+                WHERE device_id=?
+                """,
+                (now, now, device_id),
+            )
+        self.send_json({"ok": True, **response})
 
     def handle_security_summary(self):
         disk = storage_status()

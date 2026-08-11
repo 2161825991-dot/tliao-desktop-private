@@ -117,6 +117,20 @@
   密文和路由字段。测试已实际用手机私钥解密回传信封并核对事件类型。
 - 无效或损坏的已配对设备不会回滚本地聊天；后续有效Snapshot负责修复该设备漏掉的投影。
 
+### 2026-08-11 桌面手机配对与设备管理
+
+- 新增固定管理接口：Relay状态、创建配对、轮询认领、确认绑定和撤销手机；接口只在
+  `/admin/v1/mobile-relay`下开放，继续受短期管理会话、CSRF和幂等保护。
+- 桌面设置页可生成5分钟有效二维码、显示两端6位确认码、确认绑定、查看有效手机并
+  二次确认撤销；二维码由生产Bundle内的本地库生成，不加载远程脚本。
+- 配对创建nonce由Keychain设备密钥和用户操作幂等号确定性派生，响应丢失后重试
+  复用同一请求；确认和撤销的counter及Idempotency-Key也会先持久化再调用Relay。
+- Relay允许已激活且公钥完全匹配的同一Hub继续创建第二个手机配对，但拒绝设备ID
+  与不同公钥碰撞；Hub可用设备签名撤销本工作区手机，不接触用户Bearer Token。
+- 本里程碑Relay 14项、桌面Relay/协议28项、Hub完整76项、桌面10项交互测试通过；
+  桌面生产Bundle扫描继续无源码/Source Map。桌面npm审计仍有Vite构建链间接依赖
+  `nanoid` 1项高危和`postcss` 1项中危，均非运行时二维码直接依赖，未执行破坏性降级。
+
 ### 桌面 Hub 数据基础
 
 - 新增 Relay 配置、身份、Outbox、Inbox、游标、已配对手机与命令去重表。
@@ -128,7 +142,7 @@
 
 1. 手机原生 libsodium 模块：共享算法和测试向量已冻结；仍需完成Swift/Kotlin设备密钥生成、X25519、HKDF、XChaCha20-Poly1305、Ed25519签名及WSS挑战签名并在真机跑同一向量。
 2. SQLCipher 本地缓存、密钥轮换、设备撤销后的密钥停止分发和安全删除。
-3. 桌面 Hub Relay Transport：加解密、事务Outbox/Inbox、签名HTTP客户端、WSS唤醒、Supervisor自动重连、HTTP补拉、顺序投递、持久化ACK、命令业务映射及加密结果/业务事件回传已完成；仍需配对二维码、设置页和Snapshot恢复。
+3. 桌面 Hub Relay Transport：加解密、事务Outbox/Inbox、签名HTTP客户端、WSS唤醒、Supervisor自动重连、HTTP补拉、顺序投递、持久化ACK、命令业务映射、加密结果/事件回传、配对二维码和设置页已完成；仍需Snapshot恢复及本地Relay端到端运行验收。
 4. Relay到真实Agent的消息投递数据库路径已打通；仍需用本地Relay与真实Connector完成端到端联调，不能提前宣称真实手机闭环完成。
 5. 腾讯云 SES 邮件 Provider、APNs、个推及华为/小米/OPPO/vivo厂商推送 Worker。
 6. 腾讯云正式部署、备案域名、CLB/KMS/CLS、备份恢复和多节点压测。

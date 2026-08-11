@@ -3,11 +3,12 @@ import json
 from pathlib import Path
 
 from jsonschema import Draft202012Validator, FormatChecker
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from app import models
 from app.db import SessionLocal
 from app.schemas import APIError, RelayEnvelopeIn
-from app.security import canonical_envelope
+from app.security import canonical_envelope, canonical_pairing
 
 from .helpers import (
     authenticate,
@@ -91,6 +92,41 @@ def test_pairing_requires_matching_code_and_activates_mobile(client):
         "mobile-1",
     }
     assert all(x["active"] for x in devices.json()["devices"])
+
+
+def test_active_hub_can_create_another_mobile_pairing_in_same_workspace(client):
+    tokens = authenticate(client)
+    paired = pair_devices(client, tokens["access_token"])
+    hub_signing = b64(
+        paired["hub_private"].public_key().public_bytes(
+            encoding=Encoding.Raw,
+            format=PublicFormat.Raw,
+        )
+    )
+    hub_encryption = b64(bytes(range(32)))
+    nonce = b64(b"second-pairing-nonce-123")
+    signature = b64(
+        paired["hub_private"].sign(
+            canonical_pairing(
+                "hub-1", "Test Hub", hub_signing, hub_encryption, nonce
+            )
+        )
+    )
+    created = client.post(
+        "/v1/hubs/pairings",
+        json={
+            "device_id": "hub-1",
+            "display_name": "Test Hub",
+            "signing_public_key": hub_signing,
+            "encryption_public_key": hub_encryption,
+            "nonce": nonce,
+            "hub_signature": signature,
+        },
+        headers=headers("pairing-create-second"),
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["workspace_id"] == paired["workspace_id"]
+    assert created.json()["pairing"]["pairing_id"] != paired["pairing_id"]
 
 
 def test_ciphertext_envelope_matches_wire_schema_and_is_idempotent(client):
@@ -310,6 +346,35 @@ def test_hub_can_send_encrypted_event_without_user_bearer(client):
         item["envelope"]["envelope_id"] == outbound["envelope_id"]
         for item in mobile_events.json()["events"]
     )
+
+
+def test_hub_can_revoke_its_mobile_with_retry_stable_device_signature(client):
+    tokens = authenticate(client)
+    paired = pair_devices(client, tokens["access_token"])
+    path = "/v1/hubs/devices/mobile-1"
+    request_headers = signed_headers(
+        paired["hub_private"],
+        "hub-1",
+        2,
+        "DELETE",
+        path,
+        b"",
+        "device.revoke.mobile-1",
+        None,
+    )
+    revoked = client.delete(path, headers=request_headers)
+    assert revoked.status_code == 200, revoked.text
+    assert revoked.json()["status"] == "revoked"
+    retried = client.delete(path, headers=request_headers)
+    assert retried.status_code == 200
+    assert retried.json() == revoked.json()
+    db = SessionLocal()
+    try:
+        mobile = db.get(models.Device, "mobile-1")
+        assert not mobile.active
+        assert mobile.revoked_at is not None
+    finally:
+        db.close()
 
 
 def test_account_delete_removes_ciphertext_and_devices(client):

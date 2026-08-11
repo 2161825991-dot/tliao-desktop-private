@@ -74,6 +74,37 @@ export interface Invite {
   expires_at?: string;
 }
 
+export interface MobileRelayPairing {
+  pairing_id: string;
+  status: "pending" | "claimed" | "confirmed" | "expired" | "failed";
+  comparison_code?: string | null;
+  mobile_device_id?: string | null;
+  expires_at: string;
+  qr?: Record<string, unknown>;
+}
+
+export interface MobileRelayDevice {
+  device_id: string;
+  display_name?: string;
+  status: "pending" | "active" | "revoked";
+  last_seen_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  revoked_at?: string | null;
+}
+
+export interface MobileRelayStatus {
+  enabled: boolean;
+  relay_url?: string | null;
+  supervisor: {
+    state: string;
+    last_error_type?: string | null;
+    last_success_at?: string | null;
+  };
+  devices: MobileRelayDevice[];
+  pairing?: MobileRelayPairing | null;
+}
+
 async function ensureSession(force = false) {
   if (!force && session && session.expiresAt > Date.now() + 30_000) {
     return session;
@@ -359,3 +390,50 @@ export const listEvents = (afterSeq: number) =>
   adminApi<{ events: HubEvent[] }>(
     `/events?after_seq=${Math.max(0, afterSeq)}&limit=500`,
   );
+
+export const getMobileRelayStatus = () =>
+  adminApi<MobileRelayStatus & { ok: boolean }>("/mobile-relay/status");
+
+export const createMobileRelayPairing = (
+  displayName: string,
+  idempotencyKey = createMutationId("mobile.pairing.create"),
+) =>
+  adminApi<{
+    pairing_id: string;
+    status: string;
+    qr: Record<string, unknown>;
+  }>("/mobile-relay/pairings", {
+    method: "POST",
+    idempotencyKey,
+    body: JSON.stringify({ display_name: displayName }),
+  });
+
+export const refreshMobileRelayPairing = (pairingId: string) =>
+  adminApi<{
+    pairing_id: string;
+    workspace_id: string;
+    status: string;
+    comparison_code?: string | null;
+    mobile_device?: { device_id: string; display_name?: string } | null;
+  }>(`/mobile-relay/pairings/${encodeURIComponent(pairingId)}`);
+
+export const confirmMobileRelayPairing = (
+  pairingId: string,
+  comparisonCode: string,
+  idempotencyKey = createMutationId("mobile.pairing.confirm"),
+) =>
+  adminApi(`/mobile-relay/pairings/${encodeURIComponent(pairingId)}/confirm`, {
+    method: "POST",
+    idempotencyKey,
+    body: JSON.stringify({ comparison_code: comparisonCode }),
+  });
+
+export const revokeMobileRelayDevice = (
+  deviceId: string,
+  idempotencyKey = createMutationId("mobile.device.revoke"),
+) =>
+  adminApi(`/mobile-relay/devices/${encodeURIComponent(deviceId)}`, {
+    method: "DELETE",
+    idempotencyKey,
+    body: "{}",
+  });

@@ -263,6 +263,17 @@ class RelayHttpTransport:
             )
         )
 
+    def revoke_mobile_device(self, device_id, counter, idempotency_key):
+        path = "/v1/hubs/devices/" + str(device_id)
+        return self.execute(
+            self.signer.request(
+                "DELETE",
+                path,
+                counter=counter,
+                idempotency_key=idempotency_key,
+            )
+        )
+
 
 async def run_websocket_once(
     base_url,

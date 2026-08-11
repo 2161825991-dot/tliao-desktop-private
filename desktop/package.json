@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@tauri-apps/api": "2.11.1",
+    "qrcode": "^1.5.4",
     "react": "19.1.1",
     "react-dom": "19.1.1"
   },
@@ -29,6 +30,7 @@
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.6.1",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "19.1.10",
     "@types/react-dom": "19.1.7",
     "@vitejs/plugin-react": "4.7.0",

@@ -387,6 +387,8 @@ def ensure_relay_schema(conn):
           updated_at TEXT NOT NULL,
           last_seen_at TEXT,
           last_counter INTEGER NOT NULL DEFAULT 0 CHECK(last_counter>=0),
+          revoke_counter INTEGER,
+          revoke_idempotency_key TEXT,
           revoked_at TEXT
         );
 
@@ -401,6 +403,23 @@ def ensure_relay_schema(conn):
           FOREIGN KEY(envelope_id) REFERENCES relay_inbox(envelope_id) ON DELETE CASCADE
         );
 
+        CREATE TABLE IF NOT EXISTS relay_pairings (
+          pairing_id TEXT PRIMARY KEY,
+          workspace_id TEXT,
+          status TEXT NOT NULL DEFAULT 'pending'
+            CHECK(status IN ('pending','claimed','confirmed','expired','failed')),
+          qr_json TEXT NOT NULL,
+          comparison_code TEXT,
+          mobile_device_id TEXT,
+          confirm_counter INTEGER,
+          confirm_idempotency_key TEXT,
+          expires_at TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          confirmed_at TEXT,
+          last_error TEXT
+        );
+
         CREATE INDEX IF NOT EXISTS idx_relay_outbox_due
           ON relay_outbox(status, next_attempt_at, inserted_at);
         CREATE INDEX IF NOT EXISTS idx_relay_outbox_event
@@ -413,6 +432,8 @@ def ensure_relay_schema(conn):
           ON paired_mobile_devices(workspace_id, status);
         CREATE INDEX IF NOT EXISTS idx_relay_command_dedup_created
           ON relay_command_dedup(created_at);
+        CREATE INDEX IF NOT EXISTS idx_relay_pairings_status
+          ON relay_pairings(status, expires_at);
         """
     )
     paired_columns = {
@@ -422,6 +443,14 @@ def ensure_relay_schema(conn):
         conn.execute(
             "ALTER TABLE paired_mobile_devices ADD COLUMN last_counter INTEGER NOT NULL DEFAULT 0"
         )
+    for name, definition in (
+        ("revoke_counter", "INTEGER"),
+        ("revoke_idempotency_key", "TEXT"),
+    ):
+        if name not in paired_columns:
+            conn.execute(
+                f"ALTER TABLE paired_mobile_devices ADD COLUMN {name} {definition}"
+            )
     inbox_columns = {row[1] for row in conn.execute("PRAGMA table_info(relay_inbox)")}
     for name, definition in (
         ("ack_counter", "INTEGER"),

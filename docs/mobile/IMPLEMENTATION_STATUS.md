@@ -163,6 +163,16 @@
   Relay 16项、移动端18项、共享协议/桌面Relay 29项及桌面Relay适配19项全部通过。
   iOS和Android生产Hermes Bundle重新导出，未发现源码、Source Map、本机绝对路径或私钥标记。
 
+### 2026-08-11 明文缓存误用门禁与原生工具链检查
+
+- 移除未使用的AsyncStorage依赖，防止后续开发误把消息、游标或离线命令写入普通偏好存储；
+  全栈检查会在该依赖被重新加入时失败。
+- 新增`tools/check_mobile_native_toolchain.sh`，逐项检查完整Xcode、CocoaPods、Java 17、
+  Android SDK Manager和adb。当前机器五项均缺失或不可用，因此原生模块编译、模拟器和
+  真机Development Build仍明确阻塞，不以JS替代实现绕过。
+- 已核对官方依赖基线：Swift Sodium 0.11.0、LazySodium Android 5.2.0及SQLCipher
+  Android 4.17.0；正式引入前仍须在具备工具链的机器执行锁定依赖、编译和固定向量验证。
+
 ### 桌面 Hub 数据基础
 
 - 新增 Relay 配置、身份、Outbox、Inbox、游标、已配对手机与命令去重表。

@@ -11,6 +11,10 @@ cd "$ROOT_DIR/mobile"
 npm run typecheck
 npm test
 npx expo install --check
+if npm ls @react-native-async-storage/async-storage --depth=0 >/dev/null 2>&1; then
+  echo "AsyncStorage is forbidden for mobile plaintext state" >&2
+  exit 1
+fi
 
 cd "$ROOT_DIR"
 build/runtime-venv/bin/python -m unittest \

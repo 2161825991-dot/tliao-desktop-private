@@ -32,9 +32,9 @@ npm run ios
   JavaScript不提供私钥读写接口；`src/crypto/secureCore.ts`只暴露固定的
   原生安全操作和公开身份。必须等原生libsodium模块接入后才允许生成和使用
   真实设备身份。
-- 离线队列当前只在进程内保存正文，避免把消息明文写入 AsyncStorage。
-  接入生产前须用通过安全评审的 SQLCipher + libsodium 原生适配器替换
-  `QueuePersistence`；接口已隔离在 `src/state/offlineQueue.ts`。
+- 离线队列和解密投影当前只在进程内保存正文，项目已移除AsyncStorage依赖，
+  避免后续误把消息明文写入普通偏好存储。接入生产前须用通过安全评审的
+  SQLCipher原生适配器替换内存缓存；在此之前不能宣称离线或重启恢复完成。
 - 正式构建不得包含 Source Map；Dev Menu、调试符号、日志和崩溃报告需按发布
   门禁再次扫描。
 - Relay密码字节规范见`../protocol/relay-crypto-v1.md`，四个平台必须通过
@@ -42,9 +42,9 @@ npm run ios
 
 ## 当前里程碑
 
-已包含邮箱验证码登录、二维码解析/扫码页面、会话与聊天UI、幂等离线发送队列、
-Agent暂停恢复UI、设备/隐私设置，以及共享 Relay 信封和 API 错误契约校验。
-Python参考加密实现、固定测试向量和TypeScript规范化JSON已经落地。
-在原生加密模块接入前，所有业务正文读写都会失败关闭，不会把明文发给Relay。
+已包含邮箱验证码登录、真实扫码认领与桌面确认流程、会话/聊天/Agent密文命令、
+Event游标补拉、逐设备加密Snapshot、幂等离线发送队列、设备/隐私设置，以及共享
+Relay信封和API错误契约校验。Python参考加密实现、固定测试向量和TypeScript规范化
+JSON已经落地。原生加密模块缺失时，设备身份与全部密文操作会在联网前失败关闭。
 推送厂商SDK、原生libsodium、SQLCipher、商店签名和真实端到端联调属于后续
 生产阶段，不能把当前开发壳标记为商店正式版。

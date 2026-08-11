@@ -50,6 +50,14 @@ export const bootstrapResponseSchema = z
     workspace_id: z.string().min(1).max(128),
     latest_seq: z.number().int().min(0),
     snapshot: routedRelayEnvelopeSchema.nullable(),
+    hub_device: z
+      .object({
+        device_id: z.string().min(1).max(128),
+        signing_public_key: base64Schema.min(40).max(128),
+        encryption_public_key: base64Schema.min(40).max(128),
+      })
+      .strict()
+      .nullable(),
   })
   .strict();
 
@@ -67,6 +75,17 @@ export const apiErrorSchema = z
   .strict();
 
 export type ApiErrorEnvelope = z.infer<typeof apiErrorSchema>;
+
+export const pairingClaimResultSchema = z
+  .object({
+    ok: z.literal(true),
+    pairing_id: z.string().min(1).max(128),
+    comparison_code: z.string().regex(/^\d{6}$/),
+    status: z.enum(["pending_confirmation", "active"]),
+    workspace_id: z.string().min(1).max(128),
+    hub_device_id: z.string().min(1).max(128),
+  })
+  .strict();
 
 const operationIdSchema = z
   .string()

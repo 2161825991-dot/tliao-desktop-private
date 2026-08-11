@@ -1906,6 +1906,12 @@ def emit_event(conn, event_type, payload, task_id=None):
         task_id=task_id,
         sent_at=created_at,
     )
+    if RELAY_CONFIG.enabled and event_seq % 200 == 0:
+        try:
+            queue_relay_snapshot_for_active_mobiles(conn, sent_at=created_at)
+        except (ValueError, TypeError):
+            # Snapshot maintenance must never roll back a local business write.
+            pass
     return event_seq
 
 
@@ -2037,6 +2043,112 @@ def queue_relay_event_for_active_mobiles(
         operation_id=projected["operation_id"],
         payload=projected,
         event_seq=event_seq,
+    )
+
+
+def relay_snapshot_payload(conn, sent_at=None):
+    """Build a bounded plaintext projection inside the Hub trust boundary."""
+
+    created = sent_at or now_iso()
+    room_ids = [
+        row["id"]
+        for row in conn.execute(
+            "SELECT id FROM tasks ORDER BY updated_at DESC, id DESC LIMIT 1000"
+        ).fetchall()
+    ]
+    rooms = [
+        room
+        for room in (_relay_room_projection(conn, room_id) for room_id in room_ids)
+        if room is not None
+    ]
+    agent_ids = [
+        row["id"]
+        for row in conn.execute(
+            "SELECT id FROM agents ORDER BY updated_at DESC, id DESC LIMIT 1000"
+        ).fetchall()
+    ]
+    agents = [
+        agent
+        for agent in (_relay_agent_projection(conn, agent_id) for agent_id in agent_ids)
+        if agent is not None
+    ]
+    message_rows = conn.execute(
+        """
+        SELECT id AS message_id, task_id, from_agent AS 'from',
+               to_agent AS 'to', type, content, client_message_id,
+               conversation_id, reply_to, interaction_id, agent_turn_index,
+               status, created_at
+        FROM messages
+        ORDER BY created_at DESC, rowid DESC LIMIT 2000
+        """
+    ).fetchall()
+    messages = [row_to_dict(row) for row in reversed(message_rows)]
+    latest_local_seq = conn.execute(
+        "SELECT COALESCE(MAX(seq), 0) AS seq FROM events"
+    ).fetchone()["seq"]
+    payload = {
+        "version": 1,
+        "operation_id": f"snapshot.full.{latest_local_seq}",
+        "type": "snapshot",
+        "sent_at": created,
+        "payload": {
+            "latest_local_seq": int(latest_local_seq),
+            "rooms": rooms,
+            "agents": agents,
+            "messages": messages,
+        },
+    }
+    # Keep the encrypted/base64 envelope comfortably below Relay's 2 MiB cap.
+    while len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) > 1_200_000:
+        if not messages:
+            raise ValueError("Relay snapshot metadata exceeds the size limit")
+        messages = messages[len(messages) // 2 :]
+        payload["payload"]["messages"] = messages
+    return payload
+
+
+def queue_relay_snapshot_for_mobile(conn, device_id, sent_at=None):
+    if not RELAY_CONFIG.enabled:
+        return 0
+    payload = relay_snapshot_payload(conn, sent_at=sent_at)
+    return queue_relay_payload_for_devices(
+        conn,
+        operation_id=payload["operation_id"],
+        payload=payload,
+        kind="snapshot",
+        recipients=[device_id],
+        # A snapshot may exist before the first local Event. Its logical cursor
+        # remains inside the encrypted payload; no foreign-key row is required.
+        event_seq=None,
+    )
+
+
+def queue_relay_snapshot_for_active_mobiles(conn, sent_at=None):
+    if not RELAY_CONFIG.enabled:
+        return 0
+    workspace_id = relay_workspace_id(conn)
+    if not workspace_id:
+        return 0
+    recipients = [
+        row["device_id"]
+        for row in conn.execute(
+            """
+            SELECT device_id FROM paired_mobile_devices
+            WHERE workspace_id=? AND status='active' ORDER BY device_id
+            """,
+            (workspace_id,),
+        ).fetchall()
+    ]
+    if not recipients:
+        return 0
+    payload = relay_snapshot_payload(conn, sent_at=sent_at)
+    return queue_relay_payload_for_devices(
+        conn,
+        operation_id=payload["operation_id"],
+        payload=payload,
+        kind="snapshot",
+        recipients=recipients,
+        event_seq=None,
     )
 
 
@@ -4960,6 +5072,12 @@ class HubHandler(BaseHTTPRequestHandler):
         supplied_code = str(data.get("comparison_code") or "")
         remote = self._sync_mobile_relay_pairing(pairing_id)
         if remote.get("status") == "confirmed":
+            mobile = remote.get("mobile_device") or {}
+            mobile_device_id = str(mobile.get("device_id") or "")
+            if mobile_device_id:
+                with db() as conn:
+                    with immediate_transaction(conn):
+                        queue_relay_snapshot_for_mobile(conn, mobile_device_id)
             start_relay_supervisor()
             return self.send_json({"ok": True, **remote})
         if supplied_code != str(remote.get("comparison_code") or ""):
@@ -5022,6 +5140,7 @@ class HubHandler(BaseHTTPRequestHandler):
                     "UPDATE relay_identity SET workspace_id=?, updated_at=? WHERE id=1",
                     (workspace_id, now),
                 )
+                queue_relay_snapshot_for_mobile(conn, mobile_device_id, sent_at=now)
         start_relay_supervisor()
         self.send_json({"ok": True, **confirmed})
 

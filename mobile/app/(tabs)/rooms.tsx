@@ -1,6 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   FlatList,
   Pressable,
@@ -9,7 +8,6 @@ import {
   Text,
   View,
 } from "react-native";
-import { api } from "@/api";
 import {
   AppButton,
   Card,
@@ -20,37 +18,54 @@ import {
   SectionTitle,
 } from "@/components/ui";
 import { createMutationId } from "@/ids";
+import { sendMobileCommand, syncMobileData, useMobileData } from "@/sync/runtime";
 import { colors, radius } from "@/theme";
 import type { Room } from "@/types";
 
 export default function RoomsScreen() {
-  const queryClient = useQueryClient();
   const [archived, setArchived] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
-  const rooms = useQuery({
-    queryKey: ["rooms", archived],
-    queryFn: ({ signal }) => api.listRooms(archived, signal),
-  });
-  const agents = useQuery({
-    queryKey: ["agents"],
-    queryFn: ({ signal }) => api.listAgents(signal),
-  });
-  const createRoom = useMutation({
-    mutationFn: () =>
-      api.createRoom(
-        title.trim() || "新会话",
-        selectedAgent ? [selectedAgent] : [],
-        { idempotencyKey: createMutationId("room.create") },
-      ),
-    onSuccess: async ({ room }) => {
+  const creatingRef = useRef(false);
+  const active = useMobileData((state) => state.active);
+  const syncing = useMobileData((state) => state.syncing);
+  const syncError = useMobileData((state) => state.error);
+  const projection = useMobileData((state) => state.snapshot);
+  const rooms = projection.rooms.filter((room) =>
+    archived ? Boolean(room.archived_at) : !room.archived_at,
+  );
+  const agents = projection.agents;
+
+  const createRoom = async () => {
+    if (!active || !title.trim() || creatingRef.current) return;
+    creatingRef.current = true;
+    setSubmitting(true);
+    setError(null);
+    const operationId = createMutationId("room.create");
+    try {
+      await sendMobileCommand({
+        version: 1,
+        operation_id: operationId,
+        type: "room.create",
+        sent_at: new Date().toISOString(),
+        payload: {
+          title: title.trim(),
+          agent_ids: selectedAgent ? [selectedAgent] : [],
+        },
+      });
       setCreating(false);
       setTitle("");
-      await queryClient.invalidateQueries({ queryKey: ["rooms"] });
-      router.push({ pathname: "/room/[id]", params: { id: room.id } });
-    },
-  });
+      await syncMobileData();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "会话创建失败");
+    } finally {
+      setSubmitting(false);
+      creatingRef.current = false;
+    }
+  };
 
   const renderRoom = ({ item }: { item: Room }) => (
     <Pressable
@@ -120,7 +135,7 @@ export default function RoomsScreen() {
           />
           <Text style={styles.label}>选择Agent（可稍后选择）</Text>
           <View style={styles.chips}>
-            {(agents.data || []).map((agent) => (
+            {agents.map((agent) => (
               <Pressable
                 key={agent.id}
                 onPress={() =>
@@ -147,28 +162,24 @@ export default function RoomsScreen() {
           </View>
           <ErrorNotice
             message={
-              createRoom.error instanceof Error
-                ? createRoom.error.message
-                : null
+              error
             }
           />
           <AppButton
-            busy={createRoom.isPending}
+            busy={submitting}
             disabled={!title.trim()}
-            onPress={() => createRoom.mutate()}
+            onPress={() => void createRoom()}
             title="创建会话"
           />
         </Card>
       ) : null}
-      <ErrorNotice
-        message={rooms.error instanceof Error ? rooms.error.message : null}
-      />
+      <ErrorNotice message={error || syncError} />
       <FlatList
         contentContainerStyle={[
           styles.list,
-          !rooms.data?.length && styles.emptyList,
+          !rooms.length && styles.emptyList,
         ]}
-        data={rooms.data || []}
+        data={rooms}
         keyExtractor={(item) => item.id}
         ListEmptyComponent={
           <EmptyState
@@ -177,13 +188,15 @@ export default function RoomsScreen() {
                 ? "归档的会话会显示在这里。"
                 : "创建会话后，即可通过电脑上的真实Agent开始工作。"
             }
-            title={rooms.isLoading ? "正在加载" : "暂无会话"}
+            title={syncing ? "正在加载" : active ? "暂无会话" : "尚未连接电脑"}
           />
         }
         refreshControl={
           <RefreshControl
-            onRefresh={() => void rooms.refetch()}
-            refreshing={rooms.isRefetching}
+            onRefresh={() =>
+              active ? void syncMobileData().catch(() => {}) : router.push("/pair")
+            }
+            refreshing={syncing}
             tintColor={colors.primary}
           />
         }

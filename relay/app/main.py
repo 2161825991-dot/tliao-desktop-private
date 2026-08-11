@@ -55,6 +55,7 @@ from .security import (
 )
 from .services import (
     acknowledge,
+    expire_envelopes,
     get_workspace_for_user,
     idempotency_replay,
     query_events,
@@ -597,15 +598,55 @@ def workspace_id_for(user, db):
 
 
 @app.get("/v1/bootstrap")
-def bootstrap(user=Depends(current_user), db: Session = Depends(get_db)):
+def bootstrap(
+    device_id: Optional[str] = Query(default=None, min_length=1, max_length=128),
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+):
     workspace = get_workspace_for_user(db, user.id)
-    snapshots, latest = query_events(
-        db, workspace.id, max(workspace.next_relay_seq - 1000, 0), route_type="snapshot"
+    hub = (
+        db.query(models.Device)
+        .filter_by(workspace_id=workspace.id, device_type="hub", active=True)
+        .filter(models.Device.revoked_at.is_(None))
+        .order_by(models.Device.created_at.asc())
+        .first()
+    )
+    expire_envelopes(db, workspace.id)
+    snapshot_query = db.query(models.RelayEnvelope).filter_by(
+        workspace_id=workspace.id, kind="snapshot"
+    ).filter(models.RelayEnvelope.status != "expired")
+    if device_id:
+        mobile = db.get(models.Device, device_id)
+        if (
+            not mobile
+            or mobile.user_id != user.id
+            or mobile.workspace_id != workspace.id
+            or mobile.device_type != "mobile"
+        ):
+            raise RelayError(404, "device_not_found", "Mobile device was not found")
+        snapshot_query = snapshot_query.filter_by(recipient_device_id=device_id)
+    snapshot = snapshot_query.order_by(models.RelayEnvelope.relay_seq.desc()).first()
+    latest = (
+        db.query(models.RelayEnvelope.relay_seq)
+        .filter_by(workspace_id=workspace.id)
+        .order_by(models.RelayEnvelope.relay_seq.desc())
+        .limit(1)
+        .scalar()
+        or 0
     )
     return {
         "workspace_id": workspace.id,
         "latest_seq": latest,
-        "snapshot": routed_dict(snapshots[-1]) if snapshots else None,
+        "snapshot": routed_dict(snapshot) if snapshot else None,
+        "hub_device": (
+            {
+                "device_id": hub.id,
+                "signing_public_key": hub.signing_public_key,
+                "encryption_public_key": hub.encryption_public_key,
+            }
+            if hub
+            else None
+        ),
     }
 
 

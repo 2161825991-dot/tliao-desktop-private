@@ -380,6 +380,44 @@ def test_hub_can_send_encrypted_event_without_user_bearer(client):
     )
 
 
+def test_bootstrap_returns_only_the_requested_mobiles_latest_snapshot(client):
+    tokens = authenticate(client)
+    paired = pair_devices(client, tokens["access_token"])
+    snapshot = make_envelope(
+        paired["hub_private"],
+        paired["workspace_id"],
+        "hub-1",
+        2,
+        kind="snapshot",
+        recipient_id="mobile-1",
+    )
+    body = raw_json(snapshot)
+    path = "/v1/hubs/envelopes"
+    created = client.post(
+        path,
+        content=body,
+        headers=signed_headers(
+            paired["hub_private"],
+            "hub-1",
+            2,
+            "POST",
+            path,
+            body,
+            "hub-snapshot-1",
+            None,
+        ),
+    )
+    assert created.status_code == 201, created.text
+    response = client.get(
+        "/v1/bootstrap?device_id=mobile-1",
+        headers={"Authorization": "Bearer " + tokens["access_token"]},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["snapshot"]["envelope"]["envelope_id"] == snapshot["envelope_id"]
+    assert response.json()["hub_device"]["device_id"] == "hub-1"
+    assert "private" not in json.dumps(response.json()).lower()
+
+
 def test_hub_can_revoke_its_mobile_with_retry_stable_device_signature(client):
     tokens = authenticate(client)
     paired = pair_devices(client, tokens["access_token"])

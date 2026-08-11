@@ -162,7 +162,10 @@ export class MobileSyncEngine {
   }
 
   private async recoverSnapshot() {
-    const bootstrap = await this.api.bootstrap();
+    const bootstrap = await this.api.bootstrap(
+      undefined,
+      this.workspace.mobileDeviceId,
+    );
     if (bootstrap.workspace_id !== this.workspace.workspaceId) {
       throw new Error("Relay返回了其他工作区的快照");
     }
@@ -226,4 +229,3 @@ export class MobileSyncEngine {
     return hubEventSchema.parse(value);
   }
 }
-

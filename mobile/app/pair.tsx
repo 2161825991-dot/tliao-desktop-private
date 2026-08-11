@@ -1,9 +1,15 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
-import { useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { router } from "expo-router";
+import { useEffect, useRef, useState } from "react";
+import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { api } from "@/api";
 import { AppButton, Card, ErrorNotice, Field, Screen } from "@/components/ui";
+import { secureCore } from "@/crypto/secureCore";
+import { createMutationId } from "@/ids";
 import { parsePairingQr } from "@/protocol";
 import { usePairingStore } from "@/state/pairing";
+import { activateMobileSync, syncMobileData } from "@/sync/runtime";
 import { colors, radius } from "@/theme";
 
 export default function PairScreen() {
@@ -12,10 +18,20 @@ export default function PairScreen() {
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const qr = usePairingStore((state) => state.qr);
+  const claim = usePairingStore((state) => state.claim);
+  const workspace = usePairingStore((state) => state.workspace);
   const setQr = usePairingStore((state) => state.setQr);
+  const setClaim = usePairingStore((state) => state.setClaim);
+  const setWorkspace = usePairingStore((state) => state.setWorkspace);
+  const resetPairing = usePairingStore((state) => state.reset);
+  const claimKey = useRef<{ pairingId: string; key: string } | null>(null);
+  const activated = useRef(false);
 
   const accept = (value: string) => {
     try {
+      resetPairing();
+      claimKey.current = null;
+      activated.current = false;
       setQr(parsePairingQr(value));
       setScanning(false);
       setError(null);
@@ -23,6 +39,72 @@ export default function PairScreen() {
       setError(cause instanceof Error ? cause.message : "二维码无效");
     }
   };
+
+  const claimPairing = useMutation({
+    mutationFn: async () => {
+      if (!qr) throw new Error("请先扫描电脑上的配对二维码");
+      const identity = await secureCore.ensureDeviceIdentity();
+      if (claimKey.current?.pairingId !== qr.pairing_id) {
+        claimKey.current = {
+          pairingId: qr.pairing_id,
+          key: createMutationId("pairing.claim"),
+        };
+      }
+      const result = await api.claimPairing(
+        qr,
+        {
+          deviceId: identity.deviceId,
+          displayName: Platform.OS === "ios" ? "我的 iPhone" : "我的 Android",
+          signingPublicKey: identity.signingPublicKey,
+          encryptionPublicKey: identity.encryptionPublicKey,
+        },
+        { idempotencyKey: claimKey.current.key },
+      );
+      const key = await secureCore.derivePairingKey({
+        workspaceId: result.workspace_id,
+        hubDeviceId: result.hub_device_id,
+        mobileDeviceId: identity.deviceId,
+        peerEncryptionPublicKey: qr.hub_public_key,
+      });
+      const nextWorkspace = {
+        workspaceId: result.workspace_id,
+        hubDeviceId: result.hub_device_id,
+        mobileDeviceId: identity.deviceId,
+        keyId: key.keyId,
+      };
+      setClaim(result);
+      setWorkspace(nextWorkspace);
+      return result;
+    },
+  });
+
+  const activation = useQuery({
+    queryKey: ["pairing-device-active", claim?.pairing_id],
+    enabled: Boolean(claim && workspace),
+    queryFn: ({ signal }) => api.listDevices(signal),
+    refetchInterval: (query) => {
+      const items = query.state.data || [];
+      return items.some(
+        (item) => item.device_id === workspace?.mobileDeviceId && item.active,
+      )
+        ? false
+        : 1_500;
+    },
+  });
+  const isActive = Boolean(
+    activation.data?.some(
+      (item) => item.device_id === workspace?.mobileDeviceId && item.active,
+    ),
+  );
+
+  useEffect(() => {
+    if (!isActive || !workspace || activated.current) return;
+    activated.current = true;
+    activateMobileSync(workspace);
+    void syncMobileData().catch((cause) => {
+      setError(cause instanceof Error ? cause.message : "首次同步失败");
+    });
+  }, [isActive, workspace]);
 
   const openScanner = async () => {
     if (!permission?.granted) {
@@ -69,7 +151,6 @@ export default function PairScreen() {
             title="解析"
           />
         </Card>
-        <ErrorNotice message={error} />
         {qr ? (
           <Card>
             <Text style={styles.success}>二维码校验通过</Text>
@@ -77,11 +158,40 @@ export default function PairScreen() {
             <Text style={styles.item}>配对编号：{qr.pairing_id}</Text>
             <Text style={styles.item}>有效期：{qr.expires_at}</Text>
             <Text style={styles.warning}>
-              原生libsodium设备密钥模块接入后，下一步会提交公钥并显示6位对比码。
-              当前不会发送伪造密钥或绕过桌面确认。
+              手机私钥不会离开系统安全存储。提交后请核对手机与电脑显示的6位数字，
+              并且只在电脑端确认。
             </Text>
+            {!claim ? (
+              <AppButton
+                busy={claimPairing.isPending}
+                onPress={() => claimPairing.mutate()}
+                title="提交公钥并开始配对"
+              />
+            ) : (
+              <>
+                <Text style={styles.code}>{claim.comparison_code}</Text>
+                <Text style={styles.item}>
+                  {isActive ? "桌面已确认，安全连接已建立" : "等待桌面确认…"}
+                </Text>
+                {isActive ? (
+                  <AppButton
+                    onPress={() => router.replace("/(tabs)/rooms")}
+                    title="进入 t聊"
+                  />
+                ) : null}
+              </>
+            )}
           </Card>
         ) : null}
+        <ErrorNotice
+          message={
+            error ||
+            (claimPairing.error instanceof Error
+              ? claimPairing.error.message
+              : null) ||
+            (activation.error instanceof Error ? activation.error.message : null)
+          }
+        />
       </ScrollView>
     </Screen>
   );
@@ -99,6 +209,13 @@ const styles = StyleSheet.create({
   },
   success: { color: colors.primaryDark, fontWeight: "900", fontSize: 18 },
   item: { color: colors.text, lineHeight: 21 },
+  code: {
+    color: colors.text,
+    fontSize: 34,
+    fontWeight: "900",
+    letterSpacing: 8,
+    textAlign: "center",
+  },
   warning: {
     color: colors.warning,
     lineHeight: 21,

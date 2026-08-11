@@ -1,6 +1,5 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   KeyboardAvoidingView,
@@ -11,29 +10,32 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { RelayApiError, api } from "@/api";
+import { RelayApiError } from "@/api";
 import { ErrorNotice, Screen } from "@/components/ui";
 import {
   type QueuedMessage,
   useOfflineQueue,
 } from "@/state/offlineQueue";
+import { sendMobileCommand, syncMobileData, useMobileData } from "@/sync/runtime";
 import { colors, radius } from "@/theme";
 
 export default function ChatScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const roomId = Array.isArray(params.id) ? params.id[0] : params.id;
-  const queryClient = useQueryClient();
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const submittingRef = useRef(false);
   const queue = useOfflineQueue((state) => state.items);
   const enqueue = useOfflineQueue((state) => state.enqueue);
   const transition = useOfflineQueue((state) => state.transition);
-  const messages = useQuery({
-    queryKey: ["messages", roomId],
-    enabled: Boolean(roomId),
-    queryFn: ({ signal }) => api.listMessages(roomId || "", undefined, signal),
-  });
+  const syncing = useMobileData((state) => state.syncing);
+  const syncError = useMobileData((state) => state.error);
+  const messages = useMobileData((state) =>
+    state.snapshot.messages.filter((item) => item.room_id === roomId),
+  );
+  const commandResults = useMobileData(
+    (state) => state.snapshot.commandResults,
+  );
   const roomQueue = useMemo(
     () => queue.filter((item) => item.roomId === roomId),
     [queue, roomId],
@@ -42,16 +44,19 @@ export default function ChatScreen() {
   const deliver = async (item: QueuedMessage) => {
     transition(item.id, "sending");
     try {
-      await api.sendMessage(
-        item.roomId,
-        item.content,
-        item.clientMessageId,
-        { idempotencyKey: item.idempotencyKey },
-      );
-      transition(item.id, "delivered");
-      await queryClient.invalidateQueries({
-        queryKey: ["messages", item.roomId],
+      await sendMobileCommand({
+        version: 1,
+        operation_id: item.idempotencyKey,
+        type: "message.send",
+        sent_at: item.createdAt,
+        payload: {
+          room_id: item.roomId,
+          content: item.content,
+          client_message_id: item.clientMessageId,
+        },
       });
+      transition(item.id, "queued");
+      await syncMobileData();
     } catch (cause) {
       const message =
         cause instanceof Error ? cause.message : "消息发送失败，请重试";
@@ -61,6 +66,30 @@ export default function ChatScreen() {
       setError(message);
     }
   };
+
+  useEffect(() => {
+    for (const item of roomQueue) {
+      const result = commandResults[item.id];
+      if (!result || typeof result !== "object") continue;
+      const status = (result as { status?: unknown }).status;
+      if (status === "succeeded" && item.status !== "delivered") {
+        transition(item.id, "delivered");
+      } else if (status === "failed" && item.status !== "failed") {
+        const failure = result as { error?: { message?: string } };
+        transition(item.id, "failed", failure.error?.message || "电脑执行失败");
+      }
+    }
+  }, [commandResults, roomQueue, transition]);
+
+  const persistedClientIds = useMemo(
+    () =>
+      new Set(
+        messages
+          .map((message) => message.client_message_id)
+          .filter((value): value is string => Boolean(value)),
+      ),
+    [messages],
+  );
 
   const send = async () => {
     const content = draft.trim();
@@ -77,7 +106,7 @@ export default function ChatScreen() {
   };
 
   const combined = [
-    ...(messages.data?.items || []).map((message) => ({
+    ...messages.map((message) => ({
       id: message.message_id,
       content: message.content,
       sender: message.sender,
@@ -85,7 +114,7 @@ export default function ChatScreen() {
       status: message.status,
       queue: null as QueuedMessage | null,
     })),
-    ...roomQueue.map((item) => ({
+    ...roomQueue.filter((item) => !persistedClientIds.has(item.clientMessageId)).map((item) => ({
       id: item.id,
       content: item.content,
       sender: "user",
@@ -100,15 +129,15 @@ export default function ChatScreen() {
       <ErrorNotice
         message={
           error ||
-          (messages.error instanceof Error ? messages.error.message : null)
+          syncError
         }
       />
       <FlatList
         contentContainerStyle={styles.list}
         data={combined}
         keyExtractor={(item) => item.id}
-        onRefresh={() => void messages.refetch()}
-        refreshing={messages.isRefetching}
+        onRefresh={() => void syncMobileData().catch(() => {})}
+        refreshing={syncing}
         renderItem={({ item }) => {
           const mine = item.sender === "user";
           return (

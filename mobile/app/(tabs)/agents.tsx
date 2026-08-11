@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import {
   FlatList,
   Pressable,
@@ -7,9 +7,9 @@ import {
   Text,
   View,
 } from "react-native";
-import { api } from "@/api";
 import { EmptyState, ErrorNotice, Screen, SectionTitle } from "@/components/ui";
 import { createMutationId } from "@/ids";
+import { sendMobileCommand, syncMobileData, useMobileData } from "@/sync/runtime";
 import { colors, radius } from "@/theme";
 import type { Agent } from "@/types";
 
@@ -18,22 +18,37 @@ function isEnabled(agent: Agent) {
 }
 
 export default function AgentsScreen() {
-  const queryClient = useQueryClient();
-  const agents = useQuery({
-    queryKey: ["agents"],
-    queryFn: ({ signal }) => api.listAgents(signal),
-  });
-  const toggle = useMutation({
-    mutationFn: ({ agent, enabled }: { agent: Agent; enabled: boolean }) =>
-      api.setAgentEnabled(agent.id, enabled, {
-        idempotencyKey: createMutationId(
+  const active = useMobileData((state) => state.active);
+  const syncing = useMobileData((state) => state.syncing);
+  const syncError = useMobileData((state) => state.error);
+  const agents = useMobileData((state) => state.snapshot.agents);
+  const operationRef = useRef(false);
+  const [busyAgent, setBusyAgent] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const toggle = async (agent: Agent, enabled: boolean) => {
+    if (!active || operationRef.current) return;
+    operationRef.current = true;
+    setBusyAgent(agent.id);
+    setError(null);
+    try {
+      await sendMobileCommand({
+        version: 1,
+        operation_id: createMutationId(
           `agent.${enabled ? "resume" : "pause"}`,
         ),
-      }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["agents"] });
-    },
-  });
+        type: enabled ? "agent.resume" : "agent.pause",
+        sent_at: new Date().toISOString(),
+        payload: { agent_id: agent.id },
+      });
+      await syncMobileData();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Agent操作失败");
+    } finally {
+      setBusyAgent(null);
+      operationRef.current = false;
+    }
+  };
 
   return (
     <Screen>
@@ -43,27 +58,26 @@ export default function AgentsScreen() {
       </Text>
       <ErrorNotice
         message={
-          (agents.error instanceof Error ? agents.error.message : null) ||
-          (toggle.error instanceof Error ? toggle.error.message : null)
+          error || syncError
         }
       />
       <FlatList
         contentContainerStyle={[
           styles.list,
-          !agents.data?.length && styles.emptyList,
+          !agents.length && styles.emptyList,
         ]}
-        data={agents.data || []}
+        data={agents}
         keyExtractor={(item) => item.id}
         ListEmptyComponent={
           <EmptyState
             detail="请先在桌面端安装并连接OpenClaw、Codex、Claude Code或Hermes。"
-            title={agents.isLoading ? "正在加载" : "暂无Agent"}
+            title={syncing ? "正在加载" : active ? "暂无Agent" : "尚未连接电脑"}
           />
         }
         refreshControl={
           <RefreshControl
-            onRefresh={() => void agents.refetch()}
-            refreshing={agents.isRefetching}
+            onRefresh={() => void syncMobileData().catch(() => {})}
+            refreshing={syncing}
             tintColor={colors.primary}
           />
         }
@@ -87,12 +101,12 @@ export default function AgentsScreen() {
               </View>
               <Pressable
                 accessibilityRole="button"
-                disabled={toggle.isPending}
-                onPress={() => toggle.mutate({ agent: item, enabled: !enabled })}
+                disabled={Boolean(busyAgent)}
+                onPress={() => void toggle(item, !enabled)}
                 style={[
                   styles.action,
                   !enabled && styles.actionResume,
-                  toggle.isPending && styles.disabled,
+                  busyAgent === item.id && styles.disabled,
                 ]}
               >
                 <Text

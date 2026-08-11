@@ -3,6 +3,7 @@ import {
   apiErrorSchema,
   bootstrapResponseSchema,
   eventPageSchema,
+  pairingClaimResultSchema,
   relayEnvelopeSchema,
 } from "@/protocol";
 import type {
@@ -18,7 +19,6 @@ import type {
   ChatMessage,
   Device,
   Page,
-  PairingClaimResult,
   PushTokenRegistration,
   Room,
   TokenBundle,
@@ -333,7 +333,7 @@ export class RelayApiClient {
     },
     mutation: MutationContext,
   ) {
-    return this.request<PairingClaimResult>("/v1/pairings/claim", {
+    return this.request<unknown>("/v1/pairings/claim", {
       method: "POST",
       mutation,
       body: {
@@ -345,7 +345,7 @@ export class RelayApiClient {
         signing_public_key: identity.signingPublicKey,
         encryption_public_key: identity.encryptionPublicKey,
       },
-    });
+    }).then((value) => pairingClaimResultSchema.parse(value));
   }
 
   async sendEncryptedEnvelope(
@@ -392,8 +392,11 @@ export class RelayApiClient {
     return eventPageSchema.shape.events.element.parse(response.item);
   }
 
-  bootstrap(signal?: AbortSignal) {
-    return this.request<unknown>("/v1/bootstrap", {
+  bootstrap(signal?: AbortSignal, deviceId?: string) {
+    const query = deviceId
+      ? `?device_id=${encodeURIComponent(deviceId)}`
+      : "";
+    return this.request<unknown>(`/v1/bootstrap${query}`, {
       ...(signal ? { signal } : {}),
     }).then((value) => bootstrapResponseSchema.parse(value));
   }

@@ -501,6 +501,12 @@ class RelayAdapterTest(unittest.TestCase):
             handler.handle_mobile_relay_pairing_status(pairing_id)
             handler.body = {"comparison_code": "123456"}
             handler.handle_confirm_mobile_relay_pairing(pairing_id)
+            with self.connection() as conn:
+                conn.execute(
+                    "UPDATE relay_outbox SET status='delivered', acknowledged_at=?, updated_at=?",
+                    (timestamp(), timestamp()),
+                )
+                conn.commit()
             handler.handle_revoke_mobile_relay_device("mobile-pairing-test")
         finally:
             server.relay_transport_client = original_transport
@@ -522,7 +528,7 @@ class RelayAdapterTest(unittest.TestCase):
             self.assertNotIn("private", mobile.keys())
             self.assertEqual(
                 conn.execute("SELECT device_counter FROM relay_identity WHERE id=1").fetchone()[0],
-                2,
+                3,
             )
 
     def test_keychain_master_secret_derives_stable_domain_separated_identity(self):
@@ -594,6 +600,72 @@ class RelayAdapterTest(unittest.TestCase):
             )
             self.assertEqual(json.loads(plaintext), payload)
             self.assertNotIn("secret message", first["ciphertext"])
+
+    def test_initial_mobile_snapshot_is_bounded_encrypted_and_retry_safe(self):
+        master = "desktop-keychain-device-secret-" + "q" * 48
+        server.DEVICE_TOKEN_SECRET = master
+        server.RELAY_CONFIG = agenthub_relay.RelayConfig(
+            enabled=True,
+            relay_url="http://127.0.0.1:8080",
+            workspace_id="workspace-test",
+        )
+        with self.connection() as conn:
+            hub, mobile_x_private, _mobile_sign_private = self.add_mobile(conn, master)
+            conn.execute(
+                "UPDATE relay_identity SET workspace_id='workspace-test' WHERE id=1"
+            )
+            conn.execute(
+                """
+                INSERT INTO tasks(title, status, participants, created_at, updated_at)
+                VALUES('Snapshot room','pending','[]',?,?)
+                """,
+                (timestamp(), timestamp()),
+            )
+            room_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+            conn.execute(
+                """
+                INSERT INTO messages(
+                  id, task_id, from_agent, to_agent, type, content,
+                  status, created_at
+                ) VALUES('snapshot-message',?,'agent-1','user','chat.message',
+                         'snapshot secret','sent',?)
+                """,
+                (room_id, timestamp()),
+            )
+            first = server.queue_relay_snapshot_for_mobile(
+                conn, "mobile-test", sent_at=timestamp()
+            )
+            second = server.queue_relay_snapshot_for_mobile(
+                conn, "mobile-test", sent_at=timestamp()
+            )
+            self.assertEqual((first, second), (1, 0))
+            outbound = conn.execute(
+                "SELECT * FROM relay_outbox WHERE kind='snapshot'"
+            ).fetchone()
+            self.assertNotIn("snapshot secret", outbound["ciphertext"])
+            key = derive_pairing_key(
+                mobile_x_private.private_bytes(
+                    serialization.Encoding.Raw,
+                    serialization.PrivateFormat.Raw,
+                    serialization.NoEncryption(),
+                ),
+                hub.encryption_public_key,
+                workspace_id="workspace-test",
+                hub_device_id=hub.device_id,
+                mobile_device_id="mobile-test",
+            )
+            plaintext = open_payload(
+                base64.b64decode(outbound["ciphertext"]),
+                content_key=key,
+                nonce=base64.b64decode(outbound["nonce"]),
+                aad=envelope_aad(dict(outbound)),
+            )
+            snapshot = json.loads(plaintext)
+            self.assertEqual(snapshot["type"], "snapshot")
+            self.assertEqual(snapshot["payload"]["rooms"][0]["title"], "Snapshot room")
+            self.assertEqual(
+                snapshot["payload"]["messages"][0]["content"], "snapshot secret"
+            )
 
     def test_inbound_command_is_verified_decrypted_and_replay_safe(self):
         master = "desktop-keychain-device-secret-" + "y" * 48

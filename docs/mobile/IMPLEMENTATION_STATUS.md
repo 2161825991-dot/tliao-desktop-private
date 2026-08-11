@@ -146,6 +146,23 @@
 - 本里程碑Relay 15项、移动端18项、共享协议/桌面Relay 28项全部通过；手机缓存当前
   仅提供不落盘的内存投影，SQLCipher原子持久化仍是发布阻塞，不能宣称重启恢复完成。
 
+### 2026-08-11 配对页面、真实投影页面与加密Snapshot
+
+- 手机配对页已接原生设备身份、公钥认领、X25519配对密钥派生、6位对比码、桌面确认
+  状态轮询和确认后首次同步；同一二维码重试复用认领幂等编号。
+- Relay认领和Bootstrap响应经过严格Schema校验。Bootstrap只返回当前账号Hub的公开密钥、
+  路由ID及指定手机的最新加密Snapshot，不返回私钥、内容密钥或消息明文。
+- 会话、聊天和Agent页面不再调用被阻断的旧明文业务接口；创建会话、发消息、暂停/恢复
+  Agent均生成白名单命令并加密。后台每2秒HTTP补拉且同步单飞，WSS仍只作为后续低延迟唤醒。
+- 消息上传成功后继续显示“等待电脑上线”，只有收到对应加密`command.result`才标记完成；
+  已收到的`message.upsert`通过`client_message_id`与本地队列去重。
+- 桌面确认新手机时在同一SQLite事务生成该手机专属初始Snapshot；此后每200个本地事件生成
+  新的逐设备Snapshot。快照最多包含1000个房间、1000个Agent和最新2000条消息，并按
+  1.2 MiB明文上限自动缩减历史，避免超过Relay 2 MiB信封限制。
+- Snapshot在Hub内组装、逐手机加密，Relay仅保存密文；重复生成复用同一信封。当前验证为
+  Relay 16项、移动端18项、共享协议/桌面Relay 29项及桌面Relay适配19项全部通过。
+  iOS和Android生产Hermes Bundle重新导出，未发现源码、Source Map、本机绝对路径或私钥标记。
+
 ### 桌面 Hub 数据基础
 
 - 新增 Relay 配置、身份、Outbox、Inbox、游标、已配对手机与命令去重表。
@@ -156,9 +173,9 @@
 ## 尚未完成（发布阻塞）
 
 1. 手机原生 libsodium 模块：共享算法和测试向量已冻结；仍需完成Swift/Kotlin设备密钥生成、X25519、HKDF、XChaCha20-Poly1305、Ed25519签名及WSS挑战签名并在真机跑同一向量。
-2. SQLCipher 本地缓存、密钥轮换、设备撤销后的密钥停止分发和安全删除。
-3. 桌面 Hub Relay Transport：加解密、事务Outbox/Inbox、签名HTTP客户端、WSS唤醒、Supervisor自动重连、HTTP补拉、顺序投递、持久化ACK、命令业务映射、加密结果/事件回传、配对二维码和设置页已完成；手机已具备加密Snapshot恢复的校验和应用逻辑，仍需Hub生成Snapshot及本地Relay端到端运行验收。
-4. Relay到真实Agent的消息投递数据库路径和手机密文命令/事件同步核心已打通；仍需将配对页、真实页面状态、SQLCipher和本地Relay/真实Connector联调完成，不能提前宣称真实手机闭环完成。
+2. SQLCipher 本地缓存、游标/队列原子持久化、密钥轮换、设备撤销后的密钥停止分发和安全删除。当前真实页面只使用内存解密投影，退出进程后由Bootstrap重建，尚不满足离线缓存要求。
+3. 桌面 Hub Relay Transport：加解密、事务Outbox/Inbox、签名HTTP客户端、WSS唤醒、Supervisor自动重连、HTTP补拉、顺序投递、持久化ACK、命令业务映射、加密结果/事件回传、配对二维码、逐设备Snapshot和设置页已完成；仍需本地Relay端到端运行及真实网络故障验收。
+4. Relay到真实Agent的消息投递数据库路径、手机配对页、密文命令/事件同步和真实页面投影已打通；仍需SQLCipher、原生安全模块、Development Build及本地Relay/真实Connector联调，不能提前宣称真实手机闭环完成。
 5. 腾讯云 SES 邮件 Provider、APNs、个推及华为/小米/OPPO/vivo厂商推送 Worker。
 6. 腾讯云正式部署、备案域名、CLB/KMS/CLS、备份恢复和多节点压测。
 7. iOS CocoaPods、Xcode签名和真机包；当前机器缺少可用 CocoaPods。

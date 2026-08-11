@@ -42,6 +42,13 @@
 - Debug允许Android模拟器`10.0.2.2`访问本地Relay；生产环境仍强制HTTPS。
 - Relay 9项、移动端5项、协议与桌面Relay 9项测试通过，Expo依赖检查通过。
 
+### 2026-08-11 配对与密文载荷契约
+
+- 新增Hub签名配对状态接口，桌面可取得认领状态、对比码和手机公开密钥。
+- Hub密文补拉和ACK改为设备签名认证，不再要求把用户Bearer Token交给桌面。
+- 冻结手机远程命令和Hub事件JSON Schema；未知命令、越权字段和明文旁路字段均拒绝。
+- Relay自动化测试增加到11项，移动端协议测试增加到7项。
+
 ### 桌面 Hub 数据基础
 
 - 新增 Relay 配置、身份、Outbox、Inbox、游标、已配对手机与命令去重表。
@@ -53,7 +60,7 @@
 
 1. 手机原生 libsodium 模块：设备密钥生成、X25519、HKDF、XChaCha20-Poly1305、Ed25519签名及WSS挑战签名。
 2. SQLCipher 本地缓存、密钥轮换、设备撤销后的密钥停止分发和安全删除。
-3. 桌面 Hub Relay Transport：真实出站WSS、自动重连、Outbox投递、ACK、加解密、配对二维码和设置页。
+3. 桌面 Hub Relay Transport：真实出站WSS、自动重连、Outbox投递、加解密、配对二维码和设置页；签名配对状态、补拉和ACK服务端接口已完成。
 4. Relay到桌面再到真实Agent的端到端命令转换；当前桌面只有持久化适配基础。
 5. 腾讯云 SES 邮件 Provider、APNs、个推及华为/小米/OPPO/vivo厂商推送 Worker。
 6. 腾讯云正式部署、备案域名、CLB/KMS/CLS、备份恢复和多节点压测。

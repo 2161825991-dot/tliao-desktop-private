@@ -42,6 +42,142 @@ export const apiErrorSchema = z
 
 export type ApiErrorEnvelope = z.infer<typeof apiErrorSchema>;
 
+const operationIdSchema = z
+  .string()
+  .min(8)
+  .max(160)
+  .regex(/^[A-Za-z0-9._:-]+$/);
+const securePayloadBase = {
+  version: z.literal(1),
+  operation_id: operationIdSchema,
+  sent_at: dateTimeSchema,
+};
+const roomTargetSchema = z.object({ room_id: z.string().min(1).max(128) }).strict();
+const agentTargetSchema = z
+  .object({ agent_id: z.string().min(1).max(128) })
+  .strict();
+
+export const mobileCommandSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      ...securePayloadBase,
+      type: z.literal("room.create"),
+      payload: z
+        .object({
+          title: z.string().min(1).max(200),
+          agent_ids: z.array(z.string().min(1).max(128)).max(32),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      ...securePayloadBase,
+      type: z.literal("message.send"),
+      payload: z
+        .object({
+          room_id: z.string().min(1).max(128),
+          content: z.string().min(1).max(200_000),
+          client_message_id: operationIdSchema,
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      ...securePayloadBase,
+      type: z.literal("room.archive"),
+      payload: roomTargetSchema,
+    })
+    .strict(),
+  z
+    .object({
+      ...securePayloadBase,
+      type: z.literal("room.restore"),
+      payload: roomTargetSchema,
+    })
+    .strict(),
+  z
+    .object({
+      ...securePayloadBase,
+      type: z.literal("agent.pause"),
+      payload: agentTargetSchema,
+    })
+    .strict(),
+  z
+    .object({
+      ...securePayloadBase,
+      type: z.literal("agent.resume"),
+      payload: agentTargetSchema,
+    })
+    .strict(),
+]);
+
+export type MobileCommand = z.infer<typeof mobileCommandSchema>;
+
+const entityRecordSchema = z.record(z.string(), z.unknown());
+const commandResultSchema = z
+  .object({
+    command_operation_id: operationIdSchema,
+    status: z.enum(["succeeded", "failed"]),
+    result: entityRecordSchema.optional(),
+    error: z
+      .object({
+        code: z.string().min(3).max(64),
+        message: z.string().min(1).max(500),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+export const hubEventSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      ...securePayloadBase,
+      type: z.literal("snapshot"),
+      payload: z
+        .object({
+          latest_local_seq: z.number().int().min(0),
+          rooms: z.array(entityRecordSchema),
+          agents: z.array(entityRecordSchema),
+          messages: z.array(entityRecordSchema),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      ...securePayloadBase,
+      type: z.literal("room.upsert"),
+      payload: z.object({ room: entityRecordSchema }).strict(),
+    })
+    .strict(),
+  z
+    .object({
+      ...securePayloadBase,
+      type: z.literal("message.upsert"),
+      payload: z.object({ message: entityRecordSchema }).strict(),
+    })
+    .strict(),
+  z
+    .object({
+      ...securePayloadBase,
+      type: z.literal("agent.upsert"),
+      payload: z.object({ agent: entityRecordSchema }).strict(),
+    })
+    .strict(),
+  z
+    .object({
+      ...securePayloadBase,
+      type: z.literal("command.result"),
+      payload: commandResultSchema,
+    })
+    .strict(),
+]);
+
+export type HubEvent = z.infer<typeof hubEventSchema>;
+
 export const pairingQrSchema = z
   .object({
     version: z.literal(1),

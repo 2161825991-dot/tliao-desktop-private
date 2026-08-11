@@ -101,6 +101,26 @@ async def pairing_device_auth(
     return DeviceAuth(device=device, counter=counter)
 
 
+async def hub_device_auth(
+    request: Request,
+    db: Session = Depends(get_db),
+    x_device_id: str = Header(default="", alias="X-Device-ID"),
+    x_device_counter: str = Header(default="", alias="X-Device-Counter"),
+    x_device_signature: str = Header(default="", alias="X-Device-Signature"),
+):
+    """Authenticate an active Hub without exposing a user bearer token to it."""
+    auth = await pairing_device_auth(
+        request,
+        db,
+        x_device_id,
+        x_device_counter,
+        x_device_signature,
+    )
+    if not auth.device.active or not auth.device.user_id:
+        raise RelayError(401, "invalid_device", "Hub device is not active")
+    return auth
+
+
 def idempotency_key(
     value: str = Header(default="", alias="Idempotency-Key"),
 ):

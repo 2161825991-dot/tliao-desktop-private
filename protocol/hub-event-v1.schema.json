@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tliao.local/protocol/hub-event-v1.schema.json",
+  "title": "t聊 Hub Event v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "operation_id", "type", "sent_at", "payload"],
+  "properties": {
+    "version": { "const": 1 },
+    "operation_id": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 160,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "type": {
+      "enum": [
+        "snapshot",
+        "room.upsert",
+        "message.upsert",
+        "agent.upsert",
+        "command.result"
+      ]
+    },
+    "sent_at": { "type": "string", "format": "date-time" },
+    "payload": { "type": "object" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "type": { "const": "command.result" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["command_operation_id", "status"],
+            "properties": {
+              "command_operation_id": { "type": "string", "minLength": 8, "maxLength": 160 },
+              "status": { "enum": ["succeeded", "failed"] },
+              "result": { "type": "object" },
+              "error": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["code", "message"],
+                "properties": {
+                  "code": { "type": "string", "minLength": 3, "maxLength": 64 },
+                  "message": { "type": "string", "minLength": 1, "maxLength": 500 }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "snapshot" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["latest_local_seq", "rooms", "agents", "messages"],
+            "properties": {
+              "latest_local_seq": { "type": "integer", "minimum": 0 },
+              "rooms": { "type": "array", "items": { "type": "object" } },
+              "agents": { "type": "array", "items": { "type": "object" } },
+              "messages": { "type": "array", "items": { "type": "object" } }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "room.upsert" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["room"],
+            "properties": { "room": { "type": "object" } }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "message.upsert" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["message"],
+            "properties": { "message": { "type": "object" } }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "agent.upsert" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["agent"],
+            "properties": { "agent": { "type": "object" } }
+          }
+        }
+      }
+    }
+  ]
+}

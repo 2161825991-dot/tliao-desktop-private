@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { parsePairingQr, relayEnvelopeSchema } from "@/protocol";
+import {
+  hubEventSchema,
+  mobileCommandSchema,
+  parsePairingQr,
+  relayEnvelopeSchema,
+} from "@/protocol";
 
 const b64 = (value: string) => btoa(value);
 
@@ -39,5 +44,48 @@ describe("mobile protocol", () => {
       content: "must not reach Relay",
     });
     expect(parsed.success).toBe(false);
+  });
+
+  it("accepts only the frozen remote command whitelist", () => {
+    const base = {
+      version: 1,
+      operation_id: "message.00000000-0000-4000-8000-000000000001",
+      sent_at: "2029-01-01T00:00:00Z",
+    } as const;
+    expect(
+      mobileCommandSchema.safeParse({
+        ...base,
+        type: "message.send",
+        payload: {
+          room_id: "room-1",
+          content: "hello",
+          client_message_id: base.operation_id,
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      mobileCommandSchema.safeParse({
+        ...base,
+        type: "agent.delete",
+        payload: { agent_id: "agent-1" },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects unknown fields in decrypted Hub events", () => {
+    expect(
+      hubEventSchema.safeParse({
+        version: 1,
+        operation_id: "event.00000000-0000-4000-8000-000000000001",
+        type: "command.result",
+        sent_at: "2029-01-01T00:00:00Z",
+        payload: {
+          command_operation_id:
+            "message.00000000-0000-4000-8000-000000000001",
+          status: "succeeded",
+        },
+        admin_token: "must-not-be-accepted",
+      }).success,
+    ).toBe(false);
   });
 });

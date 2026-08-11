@@ -211,7 +211,7 @@ def test_cursor_events_and_hub_ack(client):
     )
     ack_path = "/v1/hubs/envelopes/ack"
     ack_headers = signed_headers(
-        paired["hub_private"], "hub-1", 2, "POST", ack_path, ack_body, "ack", tokens["access_token"]
+        paired["hub_private"], "hub-1", 2, "POST", ack_path, ack_body, "ack", None
     )
     ack = client.post(
         ack_path,
@@ -223,6 +223,50 @@ def test_cursor_events_and_hub_ack(client):
     ack_retry = client.post(ack_path, content=ack_body, headers=ack_headers)
     assert ack_retry.status_code == 200
     assert ack_retry.json() == ack.json()
+
+
+def test_hub_can_pull_with_device_signature_without_user_bearer(client):
+    tokens = authenticate(client)
+    paired = pair_devices(client, tokens["access_token"])
+    envelope = make_envelope(
+        paired["mobile_private"], paired["workspace_id"], "mobile-1", 1
+    )
+    body = raw_json(envelope)
+    message_path = "/v1/rooms/r/messages"
+    created = client.post(
+        message_path,
+        content=body,
+        headers=signed_headers(
+            paired["mobile_private"],
+            "mobile-1",
+            1,
+            "POST",
+            message_path,
+            body,
+            "send-no-hub-bearer",
+            tokens["access_token"],
+        ),
+    )
+    assert created.status_code == 201, created.text
+
+    path = "/v1/hubs/envelopes"
+    pulled = client.get(
+        path + "?after_seq=0",
+        headers=signed_headers(
+            paired["hub_private"],
+            "hub-1",
+            2,
+            "GET",
+            path,
+            b"",
+            "hub-pull",
+            None,
+        ),
+    )
+    assert pulled.status_code == 200, pulled.text
+    assert [item["envelope"]["envelope_id"] for item in pulled.json()["items"]] == [
+        envelope["envelope_id"]
+    ]
 
 
 def test_account_delete_removes_ciphertext_and_devices(client):
@@ -284,3 +328,63 @@ def test_missing_idempotency_is_rejected(client):
     )
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "invalid_idempotency_key"
+
+
+def test_encrypted_business_payload_schemas_are_strict_and_versioned():
+    protocol_dir = Path(__file__).parents[2] / "protocol"
+    command_schema = json.loads(
+        (protocol_dir / "mobile-command-v1.schema.json").read_text()
+    )
+    command_validator = Draft202012Validator(
+        command_schema, format_checker=FormatChecker()
+    )
+    base = {
+        "version": 1,
+        "operation_id": "message.00000000-0000-4000-8000-000000000001",
+        "sent_at": "2026-08-11T12:00:00Z",
+    }
+    samples = [
+        {
+            **base,
+            "type": "room.create",
+            "payload": {"title": "测试会话", "agent_ids": ["agent-1"]},
+        },
+        {
+            **base,
+            "type": "message.send",
+            "payload": {
+                "room_id": "room-1",
+                "content": "密文解开后的消息",
+                "client_message_id": "message.00000000-0000-4000-8000-000000000001",
+            },
+        },
+        {**base, "type": "room.archive", "payload": {"room_id": "room-1"}},
+        {**base, "type": "room.restore", "payload": {"room_id": "room-1"}},
+        {**base, "type": "agent.pause", "payload": {"agent_id": "agent-1"}},
+        {**base, "type": "agent.resume", "payload": {"agent_id": "agent-1"}},
+    ]
+    assert all(command_validator.is_valid(sample) for sample in samples)
+    assert not command_validator.is_valid(
+        {**samples[1], "payload": {**samples[1]["payload"], "admin_token": "no"}}
+    )
+    assert not command_validator.is_valid(
+        {**base, "type": "agent.delete", "payload": {"agent_id": "agent-1"}}
+    )
+
+    event_schema = json.loads(
+        (protocol_dir / "hub-event-v1.schema.json").read_text()
+    )
+    event_validator = Draft202012Validator(
+        event_schema, format_checker=FormatChecker()
+    )
+    event = {
+        **base,
+        "type": "command.result",
+        "payload": {
+            "command_operation_id": base["operation_id"],
+            "status": "succeeded",
+            "result": {"message_id": "message-1"},
+        },
+    }
+    assert event_validator.is_valid(event)
+    assert not event_validator.is_valid({**event, "plaintext": "not allowed"})

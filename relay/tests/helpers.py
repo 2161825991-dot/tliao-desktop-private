@@ -134,6 +134,28 @@ def pair_devices(client, access_token):
     )
     assert claim.status_code == 200, claim.text
     comparison_code = claim.json()["comparison_code"]
+    status_path = "/v1/hubs/pairings/" + pairing_id
+    status = client.get(
+        status_path,
+        headers=signed_headers(
+            hub_private,
+            "hub-1",
+            1,
+            "GET",
+            status_path,
+            b"",
+            "pairing-status",
+            None,
+        ),
+    )
+    assert status.status_code == 200, status.text
+    assert status.json()["comparison_code"] == comparison_code
+    assert status.json()["mobile_device"] == {
+        "device_id": "mobile-1",
+        "display_name": "Test Phone",
+        "signing_public_key": mobile_signing,
+        "encryption_public_key": mobile_encryption,
+    }
     confirm_body = raw_json(
         {"comparison_code": comparison_code, "device_counter": 1}
     )
@@ -154,6 +176,9 @@ def pair_devices(client, access_token):
     assert confirm.status_code == 200, confirm.text
     return {
         "workspace_id": confirm.json()["workspace_id"],
+        "pairing_id": pairing_id,
         "hub_private": hub_private,
         "mobile_private": mobile_private,
+        "mobile_signing_public": mobile_signing,
+        "mobile_encryption_public": mobile_encryption,
     }

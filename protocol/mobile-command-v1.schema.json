@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tliao.local/protocol/mobile-command-v1.schema.json",
+  "title": "t聊 Mobile Command v1",
+  "oneOf": [
+    { "$ref": "#/$defs/roomCreate" },
+    { "$ref": "#/$defs/messageSend" },
+    { "$ref": "#/$defs/roomArchive" },
+    { "$ref": "#/$defs/roomRestore" },
+    { "$ref": "#/$defs/agentPause" },
+    { "$ref": "#/$defs/agentResume" }
+  ],
+  "$defs": {
+    "operationId": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 160,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "base": {
+      "type": "object",
+      "required": ["version", "operation_id", "type", "sent_at", "payload"],
+      "properties": {
+        "version": { "const": 1 },
+        "operation_id": { "$ref": "#/$defs/operationId" },
+        "type": { "type": "string" },
+        "sent_at": { "type": "string", "format": "date-time" },
+        "payload": { "type": "object" }
+      }
+    },
+    "roomCreate": {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "properties": {
+            "type": { "const": "room.create" },
+            "payload": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["title", "agent_ids"],
+              "properties": {
+                "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+                "agent_ids": {
+                  "type": "array",
+                  "maxItems": 32,
+                  "uniqueItems": true,
+                  "items": { "type": "string", "minLength": 1, "maxLength": 128 }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "messageSend": {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "properties": {
+            "type": { "const": "message.send" },
+            "payload": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["room_id", "content", "client_message_id"],
+              "properties": {
+                "room_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+                "content": { "type": "string", "minLength": 1, "maxLength": 200000 },
+                "client_message_id": { "$ref": "#/$defs/operationId" }
+              }
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "roomArchive": {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "properties": {
+            "type": { "const": "room.archive" },
+            "payload": { "$ref": "#/$defs/roomTargetPayload" }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "roomRestore": {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "properties": {
+            "type": { "const": "room.restore" },
+            "payload": { "$ref": "#/$defs/roomTargetPayload" }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "roomTargetPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["room_id"],
+      "properties": {
+        "room_id": { "type": "string", "minLength": 1, "maxLength": 128 }
+      }
+    },
+    "agentPause": {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "properties": {
+            "type": { "const": "agent.pause" },
+            "payload": { "$ref": "#/$defs/agentTargetPayload" }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "agentResume": {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "properties": {
+            "type": { "const": "agent.resume" },
+            "payload": { "$ref": "#/$defs/agentTargetPayload" }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "agentTargetPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent_id"],
+      "properties": {
+        "agent_id": { "type": "string", "minLength": 1, "maxLength": 128 }
+      }
+    }
+  }
+}

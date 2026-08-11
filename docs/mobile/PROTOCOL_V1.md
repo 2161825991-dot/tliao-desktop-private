@@ -114,6 +114,7 @@ Hub endpoints:
 
 ```text
 POST   /v1/hubs/pairings
+GET    /v1/hubs/pairings/{id}
 GET    /v1/hubs/envelopes?after_seq=
 POST   /v1/hubs/envelopes/ack
 WSS    /v1/hubs/connect
@@ -133,6 +134,15 @@ signature. A retry reuses the original idempotency key and device counter.
 The provisional Hub pairing request has no bearer token; it is authorized by
 the Hub's self-signed pairing statement. Pairing confirmation has no bearer
 token either and is authorized by the provisional Hub device signature.
+
+The pairing status endpoint uses the same provisional Hub signature and returns
+only claim state, the six-digit comparison code and the mobile public keys.
+After activation, Hub envelope pull and ACK use the active Hub device signature
+without a user bearer token; the desktop never receives the phone account token.
+
+Decrypted payloads must validate against `mobile-command-v1.schema.json` or
+`hub-event-v1.schema.json` before execution or local storage. Unknown command
+types and unknown fields are rejected. The Relay never parses these payloads.
 
 WSS credentials never appear in a URL. Immediately after the TLS WebSocket is
 accepted, Relay sends an `auth.challenge`. The client responds with its

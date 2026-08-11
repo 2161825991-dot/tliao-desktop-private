@@ -27,6 +27,7 @@ from .dependencies import (
     DeviceAuth,
     current_user,
     device_auth,
+    hub_device_auth,
     idempotency_key,
     pairing_device_auth,
 )
@@ -464,6 +465,47 @@ async def confirm_pairing(
     return payload_response(payload, request)
 
 
+@app.get("/v1/hubs/pairings/{pairing_id}")
+def pairing_status(
+    pairing_id: str,
+    auth: DeviceAuth = Depends(pairing_device_auth),
+    db: Session = Depends(get_db),
+):
+    pairing = db.get(models.Pairing, pairing_id)
+    if not pairing or pairing.hub_device_id != auth.device.id:
+        raise RelayError(404, "pairing_not_found", "Pairing was not found")
+    expired = (
+        pairing.expires_at.replace(
+            tzinfo=pairing.expires_at.tzinfo or utcnow().tzinfo
+        )
+        <= utcnow()
+    )
+    if expired and pairing.status != "confirmed":
+        raise RelayError(410, "pairing_expired", "Pairing is invalid or expired")
+    mobile = db.get(models.Device, pairing.mobile_device_id) if pairing.mobile_device_id else None
+    comparison_code = None
+    if mobile and pairing.status in {"claimed", "confirmed"}:
+        comparison_code = (
+            f"{int(hmac_value(settings.code_pepper, pairing.id + mobile.signing_public_key)[:12], 16) % 1_000_000:06d}"
+        )
+    return {
+        "pairing_id": pairing.id,
+        "status": pairing.status,
+        "expires_at": pairing.expires_at.isoformat(),
+        "comparison_code": comparison_code,
+        "mobile_device": (
+            {
+                "device_id": mobile.id,
+                "display_name": mobile.display_name,
+                "signing_public_key": mobile.signing_public_key,
+                "encryption_public_key": mobile.encryption_public_key,
+            }
+            if mobile
+            else None
+        ),
+    }
+
+
 @app.get("/v1/devices")
 def devices(user=Depends(current_user), db: Session = Depends(get_db)):
     rows = db.query(models.Device).filter_by(user_id=user.id).all()
@@ -708,11 +750,10 @@ async def resume_agent(
 @app.get("/v1/hubs/envelopes")
 def hub_envelopes(
     after_seq: int = Query(default=0, ge=0),
-    user=Depends(current_user),
+    auth: DeviceAuth = Depends(hub_device_auth),
     db: Session = Depends(get_db),
 ):
-    workspace = get_workspace_for_user(db, user.id)
-    rows, latest = query_events(db, workspace.id, after_seq)
+    rows, latest = query_events(db, auth.device.workspace_id, after_seq)
     rows = [x for x in rows if x.recipient_device_id in {"workspace"} or x.kind == "command"]
     return {"items": [routed_dict(x) for x in rows], "latest_seq": latest}
 
@@ -721,8 +762,7 @@ def hub_envelopes(
 async def hub_ack(
     body: EnvelopeAckBody,
     request: Request,
-    user=Depends(current_user),
-    auth: DeviceAuth = Depends(device_auth),
+    auth: DeviceAuth = Depends(hub_device_auth),
     key=Depends(idempotency_key),
     db: Session = Depends(get_db),
 ):

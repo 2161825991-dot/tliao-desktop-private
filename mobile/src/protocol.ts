@@ -41,6 +41,7 @@ export type RoutedRelayEnvelope = z.infer<typeof routedRelayEnvelopeSchema>;
 export const eventPageSchema = z
   .object({
     events: z.array(routedRelayEnvelopeSchema),
+    next_seq: z.number().int().min(0),
     latest_seq: z.number().int().min(0),
   })
   .strict();

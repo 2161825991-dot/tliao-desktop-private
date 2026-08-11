@@ -8,6 +8,7 @@ import {
   useOfflineQueue,
 } from "@/state/offlineQueue";
 import { encryptedCache } from "@/storage/encryptedCache";
+import { activeWorkspaceStore } from "@/storage/workspaceStore";
 import type { SyncSnapshot } from "./cache";
 import { MobileSyncEngine, type ActiveRelayWorkspace } from "./engine";
 import { PersistentSyncCache } from "./persistentCache";
@@ -53,6 +54,7 @@ export async function activateMobileSync(workspace: ActiveRelayWorkspace) {
     [cache] = await Promise.all([
       PersistentSyncCache.open(workspace.workspaceId),
       useOfflineQueue.getState().activate(workspace.workspaceId),
+      activeWorkspaceStore.save(workspace.workspaceId),
     ]);
   } catch (cause) {
     if (version === activationVersion) {
@@ -110,9 +112,14 @@ export async function destroyCurrentMobileData() {
   const workspaceId = useMobileData.getState().workspace?.workspaceId;
   clearMobileSync();
   if (!workspaceId) return;
+  await destroyWorkspaceData(workspaceId);
+}
+
+async function destroyWorkspaceData(workspaceId: string) {
   const results = await Promise.allSettled([
     encryptedCache.clear(workspaceId),
     secureCore.deleteWorkspaceKeys(workspaceId),
+    activeWorkspaceStore.clear(),
   ]);
   const failure = results.find(
     (result): result is PromiseRejectedResult => result.status === "rejected",
@@ -121,7 +128,9 @@ export async function destroyCurrentMobileData() {
 }
 
 export async function hydrateMobileSync() {
+  let rememberedWorkspaceId: string | null = null;
   try {
+    rememberedWorkspaceId = await activeWorkspaceStore.load();
     const identity = await secureCore.ensureDeviceIdentity();
     const [bootstrap, devices] = await Promise.all([
       api.bootstrap(undefined, identity.deviceId),
@@ -132,6 +141,9 @@ export async function hydrateMobileSync() {
     );
     if (!current || !bootstrap.hub_device) {
       clearMobileSync();
+      if (!current && rememberedWorkspaceId) {
+        await destroyWorkspaceData(rememberedWorkspaceId);
+      }
       return false;
     }
     const pairing = await secureCore.derivePairingKey({
@@ -152,6 +164,13 @@ export async function hydrateMobileSync() {
     return true;
   } catch (cause) {
     clearMobileSync();
+    if (
+      cause instanceof RelayApiError &&
+      cause.code === "device_revoked" &&
+      rememberedWorkspaceId
+    ) {
+      await destroyWorkspaceData(rememberedWorkspaceId);
+    }
     useMobileData.setState({
       error: cause instanceof Error ? cause.message : "无法恢复手机安全连接",
     });
@@ -179,7 +198,14 @@ export async function syncMobileData() {
     return await syncWorkflowInFlight;
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : "同步失败";
-    useMobileData.setState({ error: message });
+    if (cause instanceof RelayApiError && cause.code === "device_revoked") {
+      const workspaceId = useMobileData.getState().workspace?.workspaceId;
+      clearMobileSync();
+      if (workspaceId) await destroyWorkspaceData(workspaceId);
+      useMobileData.setState({ error: "这台手机已被撤销，本机工作区密钥已删除" });
+    } else {
+      useMobileData.setState({ error: message });
+    }
     throw cause;
   } finally {
     syncWorkflowInFlight = null;

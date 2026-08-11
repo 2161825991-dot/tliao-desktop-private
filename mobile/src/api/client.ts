@@ -401,9 +401,9 @@ export class RelayApiClient {
     }).then((value) => bootstrapResponseSchema.parse(value));
   }
 
-  listEvents(afterSeq: number, signal?: AbortSignal) {
+  listEvents(afterSeq: number, deviceId: string, signal?: AbortSignal) {
     return this.request<unknown>(
-      `/v1/events?after_seq=${Math.max(0, afterSeq)}`,
+      `/v1/events?after_seq=${Math.max(0, afterSeq)}&device_id=${encodeURIComponent(deviceId)}`,
       signal ? { signal } : {},
     ).then((value) => eventPageSchema.parse(value));
   }

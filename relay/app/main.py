@@ -624,6 +624,8 @@ def bootstrap(
             or mobile.device_type != "mobile"
         ):
             raise RelayError(404, "device_not_found", "Mobile device was not found")
+        if not mobile.active or mobile.revoked_at:
+            raise RelayError(403, "device_revoked", "Mobile device has been revoked")
         snapshot_query = snapshot_query.filter_by(recipient_device_id=device_id)
     snapshot = snapshot_query.order_by(models.RelayEnvelope.relay_seq.desc()).first()
     latest = (
@@ -654,12 +656,29 @@ def bootstrap(
 def events(
     after_seq: int = Query(default=0, ge=0),
     limit: int = Query(default=200, ge=1, le=500),
+    device_id: str = Query(min_length=1, max_length=128),
     user=Depends(current_user),
     db: Session = Depends(get_db),
 ):
     workspace = get_workspace_for_user(db, user.id)
     rows, latest = query_events(db, workspace.id, after_seq, limit=limit)
-    return {"events": [routed_dict(x) for x in rows], "latest_seq": latest}
+    mobile = db.get(models.Device, device_id)
+    if (
+        not mobile
+        or mobile.user_id != user.id
+        or mobile.workspace_id != workspace.id
+        or mobile.device_type != "mobile"
+    ):
+        raise RelayError(404, "device_not_found", "Mobile device was not found")
+    if not mobile.active or mobile.revoked_at:
+        raise RelayError(403, "device_revoked", "Mobile device has been revoked")
+    eligible = [row for row in rows if row.recipient_device_id == mobile.id]
+    next_seq = max((row.relay_seq for row in rows), default=latest)
+    return {
+        "events": [routed_dict(x) for x in eligible],
+        "next_seq": next_seq,
+        "latest_seq": latest,
+    }
 
 
 def route_list(route_type, route_key, after_seq, user, db):
@@ -998,11 +1017,11 @@ async def stream_loop(websocket, expected_type=None):
         await websocket.send_json({"type": "ready", "workspace_id": device.workspace_id})
         while True:
             rows, latest = query_events(db, device.workspace_id, cursor, limit=100)
-            eligible = [
-                row
-                for row in rows
-                if row.recipient_device_id in {device.id, "workspace"}
-            ]
+            eligible = [row for row in rows if row.recipient_device_id == device.id]
+            if expected_type == "hub":
+                eligible.extend(
+                    row for row in rows if row.recipient_device_id == "workspace"
+                )
             if eligible:
                 await websocket.send_json(
                     {

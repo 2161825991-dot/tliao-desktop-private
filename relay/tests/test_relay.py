@@ -269,11 +269,12 @@ def test_cursor_events_and_hub_ack(client):
         ),
     )
     events = client.get(
-        "/v1/events?after_seq=0",
+        "/v1/events?after_seq=0&device_id=mobile-1",
         headers={"Authorization": "Bearer " + tokens["access_token"]},
     )
     assert events.json()["latest_seq"] == 1
-    assert len(events.json()["events"]) == 1
+    assert events.json()["next_seq"] == 1
+    assert events.json()["events"] == []
     ack_body = raw_json(
         {"envelope_ids": [envelope["envelope_id"]], "device_counter": 2}
     )
@@ -291,6 +292,15 @@ def test_cursor_events_and_hub_ack(client):
     ack_retry = client.post(ack_path, content=ack_body, headers=ack_headers)
     assert ack_retry.status_code == 200
     assert ack_retry.json() == ack.json()
+
+
+def test_mobile_event_pull_requires_a_device_identity(client):
+    tokens = authenticate(client)
+    missing = client.get(
+        "/v1/events?after_seq=0",
+        headers={"Authorization": "Bearer " + tokens["access_token"]},
+    )
+    assert missing.status_code == 422
 
 
 def test_hub_can_pull_with_device_signature_without_user_bearer(client):
@@ -370,7 +380,7 @@ def test_hub_can_send_encrypted_event_without_user_bearer(client):
     assert created.json()["item"]["envelope"]["ciphertext"] == outbound["ciphertext"]
 
     mobile_events = client.get(
-        "/v1/events?after_seq=0",
+        "/v1/events?after_seq=0&device_id=mobile-1",
         headers={"Authorization": "Bearer " + tokens["access_token"]},
     )
     assert mobile_events.status_code == 200
@@ -445,6 +455,18 @@ def test_hub_can_revoke_its_mobile_with_retry_stable_device_signature(client):
         assert mobile.revoked_at is not None
     finally:
         db.close()
+    denied = client.get(
+        "/v1/events?after_seq=0&device_id=mobile-1",
+        headers={"Authorization": "Bearer " + tokens["access_token"]},
+    )
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "device_revoked"
+    denied_bootstrap = client.get(
+        "/v1/bootstrap?device_id=mobile-1",
+        headers={"Authorization": "Bearer " + tokens["access_token"]},
+    )
+    assert denied_bootstrap.status_code == 403
+    assert denied_bootstrap.json()["error"]["code"] == "device_revoked"
 
 
 def test_account_delete_removes_ciphertext_and_devices(client):

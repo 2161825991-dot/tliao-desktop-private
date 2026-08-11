@@ -133,9 +133,13 @@ export class MobileSyncEngine {
   private async pullUntilCurrent() {
     let cursor = await this.cache.getCursor();
     for (let page = 0; page < 100; page += 1) {
+      const previousCursor = cursor;
       let response;
       try {
-        response = await this.api.listEvents(cursor);
+        response = await this.api.listEvents(
+          cursor,
+          this.workspace.mobileDeviceId,
+        );
       } catch (cause) {
         if (
           typeof cause === "object" &&
@@ -153,8 +157,15 @@ export class MobileSyncEngine {
         await this.applyRoutedEnvelope(item, seq);
         cursor = Math.max(cursor, seq);
       }
+      if (response.next_seq > cursor) {
+        await this.cache.advanceCursor(response.next_seq);
+        cursor = response.next_seq;
+      }
       if (cursor >= response.latest_seq) return cursor;
-      if (response.events.length === 0) {
+      if (
+        response.events.length === 0 &&
+        response.next_seq <= previousCursor
+      ) {
         cursor = await this.recoverSnapshot();
       }
     }

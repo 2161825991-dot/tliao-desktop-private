@@ -377,7 +377,7 @@ def test_mobile_can_chat_with_agent_through_ciphertext_only_local_relay(
             assert delivery is not None and delivery["status"] == "pending"
 
         first_mobile_pull = client.get(
-            "/v1/events?after_seq=0",
+            "/v1/events?after_seq=0&device_id=mobile-e2e",
             headers={"Authorization": "Bearer " + tokens["access_token"]},
         )
         assert first_mobile_pull.status_code == 200, first_mobile_pull.text
@@ -410,7 +410,7 @@ def test_mobile_can_chat_with_agent_through_ciphertext_only_local_relay(
         reply_cycle = supervisor.run_once()
         assert reply_cycle["delivered"] == 1
         reply_pull = client.get(
-            f"/v1/events?after_seq={first_latest_seq}",
+            f"/v1/events?after_seq={first_latest_seq}&device_id=mobile-e2e",
             headers={"Authorization": "Bearer " + tokens["access_token"]},
         )
         assert reply_pull.status_code == 200, reply_pull.text
@@ -435,7 +435,7 @@ def test_mobile_can_chat_with_agent_through_ciphertext_only_local_relay(
 
         # Relay and its logs must remain blind to both message bodies.
         all_relay_events = client.get(
-            "/v1/events?after_seq=0",
+            "/v1/events?after_seq=0&device_id=mobile-e2e",
             headers={"Authorization": "Bearer " + tokens["access_token"]},
         ).json()["events"]
         opaque_wire = json.dumps(all_relay_events, ensure_ascii=False)

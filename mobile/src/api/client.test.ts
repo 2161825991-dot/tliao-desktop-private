@@ -180,4 +180,36 @@ describe("RelayApiClient fail-closed boundary", () => {
       bodySha256: "0".repeat(64),
     });
   });
+
+  it("binds event recovery to the current mobile device", async () => {
+    const fetchImpl = vi.fn(async (url) => {
+      if (String(url).endsWith("/v1/auth/email/verify")) {
+        return new Response(
+          JSON.stringify({
+            access_token: "access",
+            refresh_token: "refresh",
+            access_expires_in: 900,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      expect(String(url)).toBe(
+        "https://api.tliao.example/v1/events?after_seq=7&device_id=mobile%2F1",
+      );
+      return new Response(
+        JSON.stringify({ events: [], next_seq: 9, latest_seq: 9 }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as unknown as typeof fetch;
+    const client = new RelayApiClient(
+      "https://api.tliao.example",
+      emptySession,
+      fetchImpl,
+    );
+    await client.verifyEmail("person@example.com", "123456");
+    await expect(client.listEvents(7, "mobile/1")).resolves.toMatchObject({
+      next_seq: 9,
+      latest_seq: 9,
+    });
+  });
 });

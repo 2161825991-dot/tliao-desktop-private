@@ -91,7 +91,7 @@ function command(): MobileCommand {
 function api(overrides: Record<string, unknown> = {}) {
   return {
     sendEncryptedEnvelope: vi.fn(async (_path, item) => routed(item)),
-    listEvents: vi.fn(async () => ({ events: [], latest_seq: 0 })),
+    listEvents: vi.fn(async () => ({ events: [], next_seq: 0, latest_seq: 0 })),
     bootstrap: vi.fn(async () => ({
       workspace_id: workspace.workspaceId,
       latest_seq: 0,
@@ -167,6 +167,7 @@ describe("MobileSyncEngine", () => {
     const relay = api({
       listEvents: vi.fn(async () => ({
         events: [routed(other), routed(mine), routed(mine)],
+        next_seq: 2,
         latest_seq: 2,
       })),
     });
@@ -179,6 +180,7 @@ describe("MobileSyncEngine", () => {
       core as never,
     );
     await engine.sync();
+    expect(relay.listEvents).toHaveBeenCalledWith(0, "mobile-1");
     expect(cache.read().cursor).toBe(2);
     expect(cache.read().messages).toHaveLength(1);
     expect(cache.read().messages[0]?.content).toBe("secret reply");
@@ -215,7 +217,7 @@ describe("MobileSyncEngine", () => {
           first = false;
           throw { code: "snapshot_required" };
         }
-        return { events: [], latest_seq: 10 };
+        return { events: [], next_seq: 10, latest_seq: 10 };
       }),
       bootstrap: vi.fn(async () => ({
         workspace_id: workspace.workspaceId,
@@ -257,4 +259,3 @@ describe("MobileSyncEngine", () => {
     await expect(engine.sync()).rejects.toBeInstanceOf(SnapshotUnavailableError);
   });
 });
-

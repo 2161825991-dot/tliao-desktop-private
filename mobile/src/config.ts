@@ -10,10 +10,15 @@ export function getRelayBaseUrl() {
     url.hostname === "127.0.0.1" ||
     url.hostname === "localhost" ||
     url.hostname === "::1";
+  const isAndroidEmulator =
+    process.env.NODE_ENV !== "production" && url.hostname === "10.0.2.2";
   if (process.env.NODE_ENV === "production" && url.protocol !== "https:") {
     throw new Error("生产环境 Relay 必须使用 HTTPS");
   }
-  if (!["https:", "http:"].includes(url.protocol) || (!isLocal && url.protocol === "http:")) {
+  if (
+    !["https:", "http:"].includes(url.protocol) ||
+    (!isLocal && !isAndroidEmulator && url.protocol === "http:")
+  ) {
     throw new Error("Relay 地址无效：非本机地址必须使用 HTTPS");
   }
   return trimTrailingSlash(url.toString());

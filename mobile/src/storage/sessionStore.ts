@@ -1,27 +1,18 @@
 import * as SecureStore from "expo-secure-store";
-import type { TokenBundle } from "@/types";
-
 export interface SessionStore {
-  load(): Promise<TokenBundle | null>;
-  save(tokens: TokenBundle): Promise<void>;
+  loadRefreshToken(): Promise<string | null>;
+  saveRefreshToken(refreshToken: string): Promise<void>;
   clear(): Promise<void>;
 }
 
 const TOKEN_KEY = "tliao.mobile.session.v1";
 
 export const secureSessionStore: SessionStore = {
-  async load() {
-    const raw = await SecureStore.getItemAsync(TOKEN_KEY);
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as TokenBundle;
-    } catch {
-      await SecureStore.deleteItemAsync(TOKEN_KEY);
-      return null;
-    }
+  async loadRefreshToken() {
+    return SecureStore.getItemAsync(TOKEN_KEY);
   },
-  async save(tokens) {
-    await SecureStore.setItemAsync(TOKEN_KEY, JSON.stringify(tokens), {
+  async saveRefreshToken(refreshToken) {
+    await SecureStore.setItemAsync(TOKEN_KEY, refreshToken, {
       keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
     });
   },
@@ -31,15 +22,15 @@ export const secureSessionStore: SessionStore = {
 };
 
 export function createMemorySessionStore(
-  initial: TokenBundle | null = null,
+  initialRefreshToken: string | null = null,
 ): SessionStore {
-  let value = initial;
+  let value = initialRefreshToken;
   return {
-    async load() {
+    async loadRefreshToken() {
       return value;
     },
-    async save(tokens) {
-      value = tokens;
+    async saveRefreshToken(refreshToken) {
+      value = refreshToken;
     },
     async clear() {
       value = null;

@@ -27,8 +27,9 @@ npm run ios
 - `EXPO_PUBLIC_RELAY_URL` 是唯一 API 根地址。生产构建只允许 HTTPS。
 - `EXPO_PUBLIC_*` 会进入安装包，只能保存公开配置，禁止放 Token、推送私钥、
   邮件密钥或 Hub 管理凭据。
-- Access Token 只在内存中；Refresh Token 由 `expo-secure-store` 写入
-  iOS Keychain / Android Keystore。设备私钥存储接口已经预留，但必须等
+- Access Token 只在内存中；冷启动使用 `expo-secure-store` 中的Refresh Token
+  轮换并恢复短期会话。Refresh Token写入iOS Keychain / Android Keystore。
+  设备私钥存储接口已经预留，但必须等
   原生libsodium模块接入后才允许生成和使用真实设备身份。
 - 离线队列当前只在进程内保存正文，避免把消息明文写入 AsyncStorage。
   接入生产前须用通过安全评审的 SQLCipher + libsodium 原生适配器替换

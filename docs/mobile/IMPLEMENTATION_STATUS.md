@@ -1,6 +1,6 @@
 # t聊手机版实施状态
 
-更新时间：2026-08-08
+更新时间：2026-08-11
 结论：已完成可验证的 Phase 0 和部分 Phase 1/2 工程基础，**不可发布、不可宣称真实聊天闭环完成**。
 
 ## 已完成
@@ -33,6 +33,14 @@
 - Expo Prebuild 可生成 iOS/Android 原生目录；生成目录不提交，由相同锁文件重复生成。
 - iOS和Android生产Hermes Bundle均已成功导出；扫描未发现 `.ts/.tsx/.jsx/.map`、本机绝对路径或私钥标记。
 - TypeScript、3项移动端单测和Expo依赖检查通过；生成原生目录后Expo Doctor为19/20，唯一失败是系统未安装CocoaPods。
+
+### 2026-08-11 工程基线修复
+
+- Expo、Constants、Notifications和Router已对齐SDK 57推荐补丁版本。
+- Access Token改为仅保存在内存，SecureStore只保存Refresh Token；冷启动通过令牌轮换恢复会话。
+- 幂等编号统一使用`expo-crypto`安全UUID，移除`Math.random`回退。
+- Debug允许Android模拟器`10.0.2.2`访问本地Relay；生产环境仍强制HTTPS。
+- Relay 9项、移动端5项、协议与桌面Relay 9项测试通过，Expo依赖检查通过。
 
 ### 桌面 Hub 数据基础
 

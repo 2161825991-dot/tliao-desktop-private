@@ -55,7 +55,8 @@ interface RequestOptions {
 
 export class RelayApiClient {
   private tokens: TokenBundle | null = null;
-  private loaded = false;
+  private persistedRefreshToken: string | null = null;
+  private refreshTokenLoaded = false;
   private refreshInFlight: Promise<TokenBundle> | null = null;
 
   constructor(
@@ -64,27 +65,36 @@ export class RelayApiClient {
     private readonly fetchImpl: FetchLike = fetch,
   ) {}
 
-  private async loadTokens() {
-    if (!this.loaded) {
-      this.tokens = await this.sessionStore.load();
-      this.loaded = true;
+  private async loadPersistedRefreshToken() {
+    if (!this.refreshTokenLoaded) {
+      this.persistedRefreshToken =
+        await this.sessionStore.loadRefreshToken();
+      this.refreshTokenLoaded = true;
     }
-    return this.tokens;
+    return this.persistedRefreshToken;
   }
 
   async hasSession() {
-    return Boolean(await this.loadTokens());
+    if (!(await this.loadPersistedRefreshToken())) return false;
+    try {
+      await this.refresh();
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private async replaceTokens(tokens: TokenBundle) {
     this.tokens = tokens;
-    this.loaded = true;
-    await this.sessionStore.save(tokens);
+    this.persistedRefreshToken = tokens.refresh_token;
+    this.refreshTokenLoaded = true;
+    await this.sessionStore.saveRefreshToken(tokens.refresh_token);
   }
 
   async clearSession() {
     this.tokens = null;
-    this.loaded = true;
+    this.persistedRefreshToken = null;
+    this.refreshTokenLoaded = true;
     await this.sessionStore.clear();
   }
 
@@ -100,8 +110,9 @@ export class RelayApiClient {
   private async refresh() {
     if (this.refreshInFlight) return this.refreshInFlight;
     this.refreshInFlight = (async () => {
-      const current = await this.loadTokens();
-      if (!current?.refresh_token) {
+      const refreshToken =
+        this.tokens?.refresh_token || (await this.loadPersistedRefreshToken());
+      if (!refreshToken) {
         throw new RelayApiError({
           code: "session_expired",
           message: "登录已过期，请重新登录",
@@ -112,7 +123,7 @@ export class RelayApiClient {
       const next = await this.request<TokenBundle>("/v1/auth/refresh", {
         method: "POST",
         authenticated: false,
-        body: { refresh_token: current.refresh_token },
+        body: { refresh_token: refreshToken },
         mutation: {
           idempotencyKey: createMutationId("auth.refresh"),
         },
@@ -143,7 +154,10 @@ export class RelayApiClient {
     const idempotencyKey = mutation?.idempotencyKey;
 
     const execute = async (allowRefresh: boolean): Promise<T> => {
-      const current = authenticated ? await this.loadTokens() : null;
+      let current = authenticated ? this.tokens : null;
+      if (authenticated && !current?.access_token) {
+        current = await this.refresh();
+      }
       const headers = new Headers({
         Accept: "application/json",
         "X-Request-ID": requestId,
@@ -273,11 +287,12 @@ export class RelayApiClient {
 
   async logout() {
     try {
-      const current = await this.loadTokens();
-      if (!current?.refresh_token) return;
+      const refreshToken =
+        this.tokens?.refresh_token || (await this.loadPersistedRefreshToken());
+      if (!refreshToken) return;
       await this.request<void>("/v1/auth/logout", {
         method: "POST",
-        body: { refresh_token: current.refresh_token },
+        body: { refresh_token: refreshToken },
         mutation: { idempotencyKey: createMutationId("auth.logout") },
       });
     } finally {

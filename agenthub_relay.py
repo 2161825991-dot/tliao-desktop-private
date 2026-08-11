@@ -358,6 +358,9 @@ def ensure_relay_schema(conn):
             CHECK(status IN ('received','applying','applied','rejected','expired')),
           received_at TEXT NOT NULL,
           applied_at TEXT,
+          ack_counter INTEGER,
+          ack_idempotency_key TEXT,
+          acknowledged_at TEXT,
           last_error TEXT,
           UNIQUE(workspace_id, relay_seq)
         );
@@ -419,9 +422,19 @@ def ensure_relay_schema(conn):
         conn.execute(
             "ALTER TABLE paired_mobile_devices ADD COLUMN last_counter INTEGER NOT NULL DEFAULT 0"
         )
+    inbox_columns = {row[1] for row in conn.execute("PRAGMA table_info(relay_inbox)")}
+    for name, definition in (
+        ("ack_counter", "INTEGER"),
+        ("ack_idempotency_key", "TEXT"),
+        ("acknowledged_at", "TEXT"),
+    ):
+        if name not in inbox_columns:
+            conn.execute(f"ALTER TABLE relay_inbox ADD COLUMN {name} {definition}")
 
 
-def ensure_relay_identity(conn, master_secret, relay_url="", enabled=False, now=None):
+def ensure_relay_identity(
+    conn, master_secret, relay_url="", workspace_id="", enabled=False, now=None
+):
     identity = derive_relay_identity(master_secret)
     timestamp = now or dt.datetime.now(dt.timezone.utc).isoformat()
     existing = conn.execute("SELECT * FROM relay_identity WHERE id=1").fetchone()
@@ -430,11 +443,14 @@ def ensure_relay_identity(conn, master_secret, relay_url="", enabled=False, now=
     conn.execute(
         """
         INSERT INTO relay_identity(
-          id, device_id, key_id, ed25519_public_key, x25519_public_key,
+          id, device_id, workspace_id, key_id, ed25519_public_key, x25519_public_key,
           enabled, relay_url, created_at, updated_at
-        ) VALUES(1,?,?,?,?,?,?,?,?)
+        ) VALUES(1,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET
           device_id=excluded.device_id,
+          workspace_id=CASE
+            WHEN excluded.workspace_id<>'' THEN excluded.workspace_id
+            ELSE relay_identity.workspace_id END,
           key_id=excluded.key_id,
           ed25519_public_key=excluded.ed25519_public_key,
           x25519_public_key=excluded.x25519_public_key,
@@ -444,6 +460,7 @@ def ensure_relay_identity(conn, master_secret, relay_url="", enabled=False, now=
         """,
         (
             identity.device_id,
+            workspace_id,
             identity.key_id,
             encode_base64(identity.signing_public_key),
             encode_base64(identity.encryption_public_key),
@@ -465,6 +482,12 @@ def _next_device_counter(conn):
     return conn.execute(
         "SELECT device_counter FROM relay_identity WHERE id=1"
     ).fetchone()["device_counter"]
+
+
+def allocate_relay_device_counter(conn):
+    """Allocate the next Hub counter in the caller's transaction."""
+
+    return _next_device_counter(conn)
 
 
 def _outbox_row_as_envelope(row):
@@ -570,6 +593,15 @@ def open_inbound_command(conn, envelope, *, master_secret, received_at=None):
     """Verify, persist and decrypt one mobile command inside the caller transaction."""
 
     item = validate_relay_envelope(envelope, require_relay_seq=True)
+    if item["kind"] != "command":
+        raise RelayEnvelopeValidationError("Hub inbound envelope must be a command")
+    accepted_at = (
+        _parse_timestamp(received_at, "received_at")
+        if received_at
+        else dt.datetime.now(dt.timezone.utc)
+    )
+    if _parse_timestamp(item["expires_at"], "expires_at") <= accepted_at:
+        raise RelayEnvelopeValidationError("command envelope is expired")
     identity = derive_relay_identity(master_secret)
     if item["recipient_device_id"] not in {identity.device_id, "workspace"}:
         raise RelayEnvelopeValidationError("envelope is not addressed to this Hub")
@@ -829,3 +861,82 @@ def relay_command_result(conn, envelope_id):
         "status": row["status"],
         "result": result,
     }
+
+
+def pending_relay_ack(conn):
+    row = conn.execute(
+        """
+        SELECT ack_counter, ack_idempotency_key
+        FROM relay_inbox
+        WHERE acknowledged_at IS NULL AND ack_counter IS NOT NULL
+        ORDER BY ack_counter ASC LIMIT 1
+        """
+    ).fetchone()
+    if row is None:
+        return None
+    ids = [
+        item["envelope_id"]
+        for item in conn.execute(
+            """
+            SELECT envelope_id FROM relay_inbox
+            WHERE acknowledged_at IS NULL AND ack_counter=? AND ack_idempotency_key=?
+            ORDER BY relay_seq ASC
+            """,
+            (row["ack_counter"], row["ack_idempotency_key"]),
+        ).fetchall()
+    ]
+    return {
+        "counter": int(row["ack_counter"]),
+        "idempotency_key": row["ack_idempotency_key"],
+        "envelope_ids": ids,
+    }
+
+
+def prepare_relay_ack(conn, *, limit=100):
+    """Persist a retry-stable ACK request and counter before network I/O."""
+
+    existing = pending_relay_ack(conn)
+    if existing:
+        return existing
+    rows = conn.execute(
+        """
+        SELECT envelope_id FROM relay_inbox
+        WHERE status='applied' AND acknowledged_at IS NULL AND ack_counter IS NULL
+        ORDER BY relay_seq ASC LIMIT ?
+        """,
+        (max(1, min(int(limit), 500)),),
+    ).fetchall()
+    ids = [row["envelope_id"] for row in rows]
+    if not ids:
+        return None
+    counter = allocate_relay_device_counter(conn)
+    digest = hashlib.sha256("\n".join(ids).encode("utf-8")).hexdigest()[:32]
+    key = f"ack.{counter}.{digest}"
+    placeholders = ",".join("?" for _ in ids)
+    conn.execute(
+        f"UPDATE relay_inbox SET ack_counter=?, ack_idempotency_key=? "
+        f"WHERE envelope_id IN ({placeholders})",  # nosec B608 - placeholders are generated only
+        (counter, key, *ids),
+    )
+    return {"counter": counter, "idempotency_key": key, "envelope_ids": ids}
+
+
+def complete_relay_ack(conn, ack, acknowledged_at):
+    ids = list(ack.get("envelope_ids") or [])
+    if not ids:
+        return 0
+    placeholders = ",".join("?" for _ in ids)
+    cursor = conn.execute(
+        f"""
+        UPDATE relay_inbox SET acknowledged_at=?
+        WHERE ack_counter=? AND ack_idempotency_key=?
+          AND envelope_id IN ({placeholders})
+        """,  # nosec B608 - placeholders are generated only
+        (
+            acknowledged_at,
+            int(ack["counter"]),
+            str(ack["idempotency_key"]),
+            *ids,
+        ),
+    )
+    return cursor.rowcount

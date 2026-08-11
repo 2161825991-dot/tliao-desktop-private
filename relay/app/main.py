@@ -802,7 +802,12 @@ def hub_envelopes(
     db: Session = Depends(get_db),
 ):
     rows, latest = query_events(db, auth.device.workspace_id, after_seq)
-    rows = [x for x in rows if x.recipient_device_id in {"workspace"} or x.kind == "command"]
+    rows = [
+        x
+        for x in rows
+        if x.kind == "command"
+        and x.recipient_device_id in {auth.device.id, "workspace"}
+    ]
     return {"items": [routed_dict(x) for x in rows], "latest_seq": latest}
 
 

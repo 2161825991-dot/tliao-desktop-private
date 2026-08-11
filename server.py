@@ -180,6 +180,7 @@ APP_VERSION = str(
     or os.environ.get("AGENT_HUB_VERSION", "2.0.0")
 )
 RELAY_CONFIG = RelayConfig.from_environment()
+RELAY_SUPERVISOR = None
 SECURITY_PROFILE = os.environ.get("AGENT_HUB_SECURITY_PROFILE", "private").strip().lower()
 SECURITY_EVENT_RETENTION_DAYS = int(os.environ.get("HUB_SECURITY_EVENT_RETENTION_DAYS", "90"))
 RUNTIME_EVENT_RETENTION_DAYS = int(os.environ.get("HUB_RUNTIME_EVENT_RETENTION_DAYS", "14"))
@@ -1927,9 +1928,44 @@ def initialize_relay_identity():
                 conn,
                 DEVICE_TOKEN_SECRET,
                 relay_url=relay_url,
+                workspace_id=RELAY_CONFIG.workspace_id,
                 enabled=True,
             )
     return identity.public_record()
+
+
+def start_relay_supervisor():
+    """Start the opt-in Relay worker without affecting the local Hub path."""
+
+    global RELAY_SUPERVISOR
+    if not RELAY_CONFIG.enabled or not RELAY_CONFIG.workspace_id:
+        return None
+    from agenthub_relay import derive_relay_identity
+    from agenthub_relay_transport import (
+        RelayHttpTransport,
+        RelayRequestSigner,
+        RelaySupervisor,
+    )
+
+    identity = derive_relay_identity(DEVICE_TOKEN_SECRET)
+    transport = RelayHttpTransport(
+        RELAY_CONFIG.relay_url, RelayRequestSigner(identity)
+    )
+    RELAY_SUPERVISOR = RelaySupervisor(
+        db,
+        transport,
+        master_secret=DEVICE_TOKEN_SECRET,
+        command_processor=apply_relay_command,
+    )
+    RELAY_SUPERVISOR.start()
+    return RELAY_SUPERVISOR
+
+
+def stop_relay_supervisor():
+    global RELAY_SUPERVISOR
+    if RELAY_SUPERVISOR is not None:
+        RELAY_SUPERVISOR.stop()
+        RELAY_SUPERVISOR = None
 
 
 def future_iso(seconds):
@@ -3280,7 +3316,9 @@ def send_chat_message_business(conn, *, room_id, content, client_message_id, sen
             "from": sender,
             "type": "chat.message",
             "content": str(content),
-            "client_message_id": str(client_message_id),
+            "client_message_id": (
+                str(client_message_id) if client_message_id not in (None, "") else None
+            ),
         },
         targets,
     )
@@ -7633,6 +7671,7 @@ def main():
 
     init_db()
     initialize_relay_identity()
+    start_relay_supervisor()
     prune_runtime_data()
     secure_storage_permissions()
     backup_result = maintain_encrypted_backups()
@@ -7663,7 +7702,10 @@ def main():
             address = f"127.0.0.1:{port}" if plane in {"admin", "combined"} else "private interface"
             print(f"t聊 {plane} plane ready on {address}", flush=True)
         print("t聊 credential storage initialized", flush=True)
-        asyncio.run(run_asgi_servers(bindings))
+        try:
+            asyncio.run(run_asgi_servers(bindings))
+        finally:
+            stop_relay_supervisor()
         return
     if ACTIVE_AGENT_HOST and ACTIVE_AGENT_HOST != args.host:
         raise RuntimeError("split admin/agent planes require the FastAPI/Uvicorn runtime")
@@ -7677,6 +7719,7 @@ def main():
         print("\nStopping t聊", flush=True)
     finally:
         server.server_close()
+        stop_relay_supervisor()
 
 
 # ── 模块级别 License 校验（防止通过 import 绕过）────────────────────

@@ -8,6 +8,7 @@ import hashlib
 import json
 import socket
 import sqlite3
+import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -18,7 +19,13 @@ from urllib.request import Request, urlopen
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from agenthub_relay import RelayIdentity
+from agenthub_relay import (
+    RelayIdentity,
+    complete_relay_ack,
+    open_inbound_command,
+    pending_relay_ack,
+    prepare_relay_ack,
+)
 from tliao_relay_crypto import canonical_json
 
 
@@ -427,3 +434,247 @@ def flush_outbox(connection_factory, transport: RelayHttpTransport, *, now=None,
             "SELECT COUNT(*) FROM relay_outbox WHERE status='expired'"
         ).fetchone()[0]
     return {"delivered": delivered, "failed": failed, "expired": expired}
+
+
+class RelaySupervisor:
+    """Single-flight desktop Relay recovery and notification supervisor.
+
+    HTTP is the durable source of truth. WSS only wakes the pull loop, so a
+    dropped notification or reconnect never skips persisted envelopes.
+    """
+
+    def __init__(
+        self,
+        connection_factory,
+        transport,
+        *,
+        master_secret,
+        command_processor,
+        poll_interval=5.0,
+    ):
+        self.connection_factory = connection_factory
+        self.transport = transport
+        self.master_secret = master_secret
+        self.command_processor = command_processor
+        self.poll_interval = max(1.0, min(float(poll_interval), 60.0))
+        self.stop_event = threading.Event()
+        self.wake_event = threading.Event()
+        self._status_lock = threading.Lock()
+        self._status = {
+            "state": "stopped",
+            "last_error_type": None,
+            "last_success_at": None,
+        }
+        self._thread = None
+        self._websocket_thread = None
+
+    @property
+    def status(self):
+        with self._status_lock:
+            return dict(self._status)
+
+    def _set_status(self, state, error=None):
+        with self._status_lock:
+            self._status["state"] = state
+            self._status["last_error_type"] = type(error).__name__ if error else None
+            if state == "running":
+                self._status["last_success_at"] = time.strftime(
+                    "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
+                )
+
+    def start(self):
+        if self._thread is not None and self._thread.is_alive():
+            return False
+        self.stop_event.clear()
+        self._thread = threading.Thread(
+            target=self.run_forever,
+            name="tliao-relay-supervisor",
+            daemon=True,
+        )
+        self._thread.start()
+        return True
+
+    def stop(self, timeout=5):
+        self.stop_event.set()
+        self.wake_event.set()
+        if self._thread is not None:
+            self._thread.join(timeout=max(0, timeout))
+
+    def _current_cursor_and_counter(self):
+        with self.connection_factory() as conn:
+            identity = conn.execute(
+                "SELECT workspace_id, device_counter FROM relay_identity WHERE id=1"
+            ).fetchone()
+            if identity is None or not identity["workspace_id"]:
+                raise RelayTransportError(
+                    "Relay workspace is not configured", code="relay_not_paired"
+                )
+            cursor = conn.execute(
+                """
+                SELECT last_applied_seq FROM relay_cursor
+                WHERE workspace_id=? AND direction='inbound'
+                """,
+                (identity["workspace_id"],),
+            ).fetchone()
+            return (
+                str(identity["workspace_id"]),
+                int(cursor["last_applied_seq"] if cursor else 0),
+                max(1, int(identity["device_counter"] or 0)),
+            )
+
+    def _has_pending_outbox(self):
+        with self.connection_factory() as conn:
+            return bool(
+                conn.execute(
+                    """
+                    SELECT 1 FROM relay_outbox
+                    WHERE status IN ('queued','sending','failed') LIMIT 1
+                    """
+                ).fetchone()
+            )
+
+    def _send_pending_ack(self):
+        with self.connection_factory() as conn:
+            ack = pending_relay_ack(conn)
+        if not ack:
+            return 0
+        self.transport.acknowledge(
+            ack["envelope_ids"], ack["counter"], ack["idempotency_key"]
+        )
+        timestamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        with self.connection_factory() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                count = complete_relay_ack(conn, ack, timestamp)
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+        return count
+
+    def _prepare_and_send_ack(self):
+        with self.connection_factory() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                ack = prepare_relay_ack(conn)
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+        if not ack:
+            return 0
+        return self._send_pending_ack()
+
+    def _apply_items(self, routed_items):
+        applied = 0
+        ordered = sorted(
+            routed_items,
+            key=lambda item: int((item.get("envelope") or {}).get("relay_seq") or 0),
+        )
+        for routed in ordered:
+            envelope = routed.get("envelope") if isinstance(routed, dict) else None
+            if not isinstance(envelope, dict):
+                raise RelayTransportError("Relay item is invalid", code="invalid_relay_item")
+            with self.connection_factory() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    command, ingestion = open_inbound_command(
+                        conn, envelope, master_secret=self.master_secret
+                    )
+                    if command is not None:
+                        self.command_processor(conn, envelope["envelope_id"], command)
+                    elif ingestion.get("duplicate"):
+                        existing = conn.execute(
+                            """
+                            SELECT status FROM relay_command_dedup
+                            WHERE envelope_id=? AND status IN ('succeeded','failed')
+                            """,
+                            (envelope["envelope_id"],),
+                        ).fetchone()
+                        if existing is None:
+                            raise RelayTransportError(
+                                "Duplicate Relay command is incomplete",
+                                code="incomplete_relay_command",
+                            )
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
+                    raise
+            applied += 1
+        return applied
+
+    def run_once(self):
+        # A persisted ACK owns an earlier request counter than any work staged
+        # after it, so it must always be replayed first.
+        self._send_pending_ack()
+        flushed = flush_outbox(self.connection_factory, self.transport)
+        if flushed["failed"] or self._has_pending_outbox():
+            raise RelayTransportError(
+                "Relay outbox is waiting for retry", code="relay_outbox_pending"
+            )
+        _workspace_id, after_seq, request_counter = self._current_cursor_and_counter()
+        response = self.transport.pull_envelopes(after_seq, request_counter)
+        items = list((response or {}).get("items") or [])
+        applied = self._apply_items(items)
+        # Command execution may stage encrypted result/events. Deliver them in
+        # counter order before allocating the ACK request counter.
+        flushed_after = flush_outbox(self.connection_factory, self.transport)
+        if flushed_after["failed"] or self._has_pending_outbox():
+            raise RelayTransportError(
+                "Relay result outbox is waiting for retry", code="relay_outbox_pending"
+            )
+        acknowledged = self._prepare_and_send_ack()
+        self._set_status("running")
+        return {
+            "pulled": len(items),
+            "applied": applied,
+            "acknowledged": acknowledged,
+            "delivered": flushed["delivered"] + flushed_after["delivered"],
+        }
+
+    def _websocket_loop(self):
+        backoff = 1.0
+        while not self.stop_event.is_set():
+            try:
+                _workspace_id, after_seq, _counter = self._current_cursor_and_counter()
+
+                async def notify(_items, _latest_seq):
+                    self.wake_event.set()
+
+                asyncio.run(
+                    run_websocket_once(
+                        self.transport.base_url,
+                        self.transport.signer,
+                        after_seq,
+                        notify,
+                        stop_event=self.stop_event,
+                    )
+                )
+                backoff = 1.0
+            except Exception as exc:
+                self._set_status("degraded", exc)
+                if self.stop_event.wait(backoff):
+                    return
+                backoff = min(60.0, backoff * 2)
+
+    def run_forever(self):
+        self._set_status("starting")
+        self._websocket_thread = threading.Thread(
+            target=self._websocket_loop,
+            name="tliao-relay-websocket",
+            daemon=True,
+        )
+        self._websocket_thread.start()
+        backoff = 1.0
+        while not self.stop_event.is_set():
+            try:
+                self.run_once()
+                backoff = 1.0
+                delay = self.poll_interval
+            except Exception as exc:
+                self._set_status("degraded", exc)
+                delay = backoff
+                backoff = min(60.0, backoff * 2)
+            self.wake_event.wait(delay)
+            self.wake_event.clear()
+        self._set_status("stopped")

@@ -26,7 +26,7 @@ from tliao_relay_crypto import (
 
 
 def timestamp(offset_seconds=0):
-    value = dt.datetime(2026, 7, 31, 8, 0, tzinfo=dt.timezone.utc)
+    value = dt.datetime(2026, 8, 11, 8, 0, tzinfo=dt.timezone.utc)
     return (value + dt.timedelta(seconds=offset_seconds)).isoformat()
 
 
@@ -225,6 +225,150 @@ class RelayAdapterTest(unittest.TestCase):
                 ).fetchone()[0],
                 2,
             )
+
+    def test_supervisor_pulls_applies_and_acknowledges_with_retry_stable_state(self):
+        master = "desktop-keychain-device-secret-" + "s" * 48
+        command = {
+            "version": 1,
+            "operation_id": "message.supervisor-0001",
+            "type": "message.send",
+            "sent_at": timestamp(),
+            "payload": {
+                "room_id": "1",
+                "content": "supervisor message",
+                "client_message_id": "message.supervisor-0001",
+            },
+        }
+        with self.connection() as conn:
+            hub, mobile_x_private, mobile_sign_private = self.add_mobile(conn, master)
+            conn.execute(
+                "UPDATE relay_identity SET workspace_id='workspace-test' WHERE id=1"
+            )
+            now = timestamp()
+            conn.execute(
+                """
+                INSERT INTO agents(
+                  id, name, role, status, enabled, approval_status, created_at, updated_at
+                ) VALUES(?,?,?,?,?,?,?,?)
+                """,
+                ("agent-test", "Test Agent", "agent", "online", 1, "approved", now, now),
+            )
+            conn.execute(
+                """
+                INSERT INTO tasks(
+                  title, role, status, participants, created_at, updated_at
+                ) VALUES(?,?,?,?,?,?)
+                """,
+                ("Relay room", "general", "pending", '["agent-test"]', now, now),
+            )
+            key = derive_pairing_key(
+                mobile_x_private.private_bytes(
+                    serialization.Encoding.Raw,
+                    serialization.PrivateFormat.Raw,
+                    serialization.NoEncryption(),
+                ),
+                hub.encryption_public_key,
+                workspace_id="workspace-test",
+                hub_device_id=hub.device_id,
+                mobile_device_id="mobile-test",
+            )
+            inbound = envelope(relay_seq=7, counter=1)
+            inbound["recipient_device_id"] = hub.device_id
+            inbound["created_at"] = timestamp()
+            inbound["expires_at"] = timestamp(3600)
+            nonce = b"q" * 24
+            inbound["nonce"] = encode_base64(nonce)
+            inbound["ciphertext"] = encode_base64(
+                seal_payload(
+                    canonical_json(command),
+                    content_key=key,
+                    nonce=nonce,
+                    aad=envelope_aad(inbound),
+                )
+            )
+            inbound["signature"] = sign_envelope(
+                inbound,
+                mobile_sign_private.private_bytes(
+                    serialization.Encoding.Raw,
+                    serialization.PrivateFormat.Raw,
+                    serialization.NoEncryption(),
+                ),
+            )
+
+        class FakeTransport:
+            def __init__(self, identity, item):
+                self.signer = agenthub_relay_transport.RelayRequestSigner(identity)
+                self.base_url = "http://127.0.0.1:9999"
+                self.item = item
+                self.acks = []
+
+            def pull_envelopes(self, after_seq, counter):
+                self.after_seq = after_seq
+                self.pull_counter = counter
+                item, self.item = self.item, None
+                return {
+                    "items": ([{"route_type": "room", "route_key": "1", "status": "queued", "envelope": item}] if item else []),
+                    "latest_seq": 7,
+                }
+
+            def acknowledge(self, envelope_ids, counter, idempotency_key):
+                self.acks.append((list(envelope_ids), counter, idempotency_key))
+                return {"ok": True, "acknowledged": len(envelope_ids)}
+
+            def send_envelope(self, _envelope, _counter):
+                raise AssertionError("no outbound envelope expected")
+
+        transport = FakeTransport(hub, inbound)
+        supervisor = agenthub_relay_transport.RelaySupervisor(
+            self.connection,
+            transport,
+            master_secret=master,
+            command_processor=server.apply_relay_command,
+        )
+        first = supervisor.run_once()
+        second = supervisor.run_once()
+        self.assertEqual(first["applied"], 1)
+        self.assertEqual(first["acknowledged"], 1)
+        self.assertEqual(second["applied"], 0)
+        self.assertEqual(len(transport.acks), 1)
+        with self.connection() as conn:
+            self.assertEqual(
+                conn.execute(
+                    "SELECT COUNT(*) FROM messages WHERE client_message_id='message.supervisor-0001'"
+                ).fetchone()[0],
+                1,
+            )
+            row = conn.execute(
+                "SELECT acknowledged_at FROM relay_inbox WHERE envelope_id=?",
+                (inbound["envelope_id"],),
+            ).fetchone()
+            self.assertIsNotNone(row["acknowledged_at"])
+
+    def test_ack_retry_reuses_the_original_counter_body_and_idempotency_key(self):
+        with self.connection() as conn:
+            agenthub_relay.ensure_relay_identity(
+                conn,
+                "desktop-keychain-device-secret-" + "a" * 48,
+                workspace_id="workspace-test",
+                enabled=True,
+            )
+            item = envelope(relay_seq=1, counter=1)
+            agenthub_relay.ingest_inbound_envelope(conn, item)
+            conn.execute(
+                "UPDATE relay_inbox SET status='applied', applied_at=? WHERE envelope_id=?",
+                (timestamp(), item["envelope_id"]),
+            )
+            first = agenthub_relay.prepare_relay_ack(conn)
+            second = agenthub_relay.prepare_relay_ack(conn)
+            self.assertEqual(first, second)
+            self.assertEqual(first["counter"], 1)
+            self.assertEqual(first["envelope_ids"], [item["envelope_id"]])
+            self.assertEqual(
+                conn.execute("SELECT device_counter FROM relay_identity WHERE id=1").fetchone()[0],
+                1,
+            )
+            agenthub_relay.complete_relay_ack(conn, first, timestamp(10))
+            self.assertIsNone(agenthub_relay.pending_relay_ack(conn))
 
     def test_keychain_master_secret_derives_stable_domain_separated_identity(self):
         first = agenthub_relay.derive_relay_identity("m" * 64)

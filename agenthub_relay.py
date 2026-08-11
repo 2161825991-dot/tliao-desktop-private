@@ -12,6 +12,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import uuid
 from dataclasses import dataclass
 
@@ -60,6 +61,7 @@ RELAY_ALLOWED_COMMANDS = frozenset(
         "agent.resume",
     }
 )
+RELAY_OPERATION_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{8,160}$")
 
 
 class RelayEnvelopeError(ValueError):
@@ -225,6 +227,68 @@ def validate_relay_envelope(envelope, require_relay_seq=False):
         if isinstance(relay_seq, bool) or not isinstance(relay_seq, int) or relay_seq < 1:
             raise RelayEnvelopeValidationError("relay_seq must be a positive integer")
     return {field: envelope[field] for field in STORED_WIRE_FIELDS if field in envelope}
+
+
+def validate_mobile_command(command):
+    """Validate decrypted mobile command v1 before business dispatch.
+
+    This mirrors ``protocol/mobile-command-v1.schema.json`` at the Hub trust
+    boundary without adding a runtime JSON Schema dependency.
+    """
+
+    if not isinstance(command, dict):
+        raise RelayEnvelopeValidationError("command must be an object")
+    expected = {"version", "operation_id", "type", "sent_at", "payload"}
+    if set(command) != expected:
+        raise RelayEnvelopeValidationError("command fields do not match protocol v1")
+    if command["version"] != 1:
+        raise RelayEnvelopeValidationError("command version must be 1")
+    operation_id = command["operation_id"]
+    if not isinstance(operation_id, str) or not RELAY_OPERATION_ID_RE.fullmatch(operation_id):
+        raise RelayEnvelopeValidationError("operation_id is invalid")
+    command_type = command["type"]
+    if command_type not in RELAY_ALLOWED_COMMANDS:
+        raise RelayEnvelopeValidationError("command type is not allowed")
+    _parse_timestamp(command["sent_at"], "sent_at")
+    payload = command["payload"]
+    if not isinstance(payload, dict):
+        raise RelayEnvelopeValidationError("command payload must be an object")
+
+    def exact(fields):
+        if set(payload) != set(fields):
+            raise RelayEnvelopeValidationError(
+                f"{command_type} payload fields do not match protocol v1"
+            )
+
+    def text(field, minimum=1, maximum=128):
+        _validate_text(payload.get(field), field, minimum=minimum, maximum=maximum)
+
+    if command_type == "room.create":
+        exact({"title", "agent_ids"})
+        text("title", maximum=200)
+        agent_ids = payload["agent_ids"]
+        if not isinstance(agent_ids, list) or len(agent_ids) > 32:
+            raise RelayEnvelopeValidationError("agent_ids must be an array of at most 32 items")
+        if any(not isinstance(value, str) or not 1 <= len(value) <= 128 for value in agent_ids):
+            raise RelayEnvelopeValidationError("agent_ids contains an invalid id")
+        if len(set(agent_ids)) != len(agent_ids):
+            raise RelayEnvelopeValidationError("agent_ids must be unique")
+    elif command_type == "message.send":
+        exact({"room_id", "content", "client_message_id"})
+        text("room_id")
+        text("content", maximum=200_000)
+        client_message_id = payload.get("client_message_id")
+        if not isinstance(client_message_id, str) or not RELAY_OPERATION_ID_RE.fullmatch(
+            client_message_id
+        ):
+            raise RelayEnvelopeValidationError("client_message_id is invalid")
+    elif command_type in {"room.archive", "room.restore"}:
+        exact({"room_id"})
+        text("room_id")
+    else:
+        exact({"agent_id"})
+        text("agent_id")
+    return command
 
 
 def ensure_relay_schema(conn):
@@ -549,9 +613,7 @@ def open_inbound_command(conn, envelope, *, master_secret, received_at=None):
         command = json.loads(plaintext.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise RelayEnvelopeValidationError("command plaintext is invalid JSON") from exc
-    command_type = command.get("type") if isinstance(command, dict) else None
-    if command_type not in RELAY_ALLOWED_COMMANDS:
-        raise RelayEnvelopeValidationError("command type is not allowed")
+    validate_mobile_command(command)
     conn.execute(
         "UPDATE paired_mobile_devices SET last_counter=?, last_seen_at=? WHERE device_id=?",
         (
@@ -749,3 +811,21 @@ def complete_relay_command(conn, envelope_id, relay_seq, workspace_id, succeeded
     )
     advance_relay_cursor(conn, workspace_id, relay_seq, completed_at, direction="inbound")
     return True
+
+
+def relay_command_result(conn, envelope_id):
+    row = conn.execute(
+        "SELECT command_type, status, result_json FROM relay_command_dedup WHERE envelope_id=?",
+        (envelope_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    try:
+        result = json.loads(row["result_json"]) if row["result_json"] else None
+    except (TypeError, ValueError, json.JSONDecodeError):
+        result = None
+    return {
+        "command_type": row["command_type"],
+        "status": row["status"],
+        "result": result,
+    }

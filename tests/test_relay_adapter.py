@@ -143,6 +143,89 @@ class RelayAdapterTest(unittest.TestCase):
             self.assertIn("idx_relay_outbox_due", index_names)
             self.assertIn("idx_relay_inbox_cursor", index_names)
 
+    def test_mobile_command_schema_rejects_plaintext_bypass_fields(self):
+        command = {
+            "version": 1,
+            "operation_id": "message.valid-0001",
+            "type": "message.send",
+            "sent_at": timestamp(),
+            "payload": {
+                "room_id": "1",
+                "content": "safe",
+                "client_message_id": "message.valid-0001",
+            },
+            "admin_token": "must-not-pass",
+        }
+        with self.assertRaises(agenthub_relay.RelayEnvelopeValidationError):
+            agenthub_relay.validate_mobile_command(command)
+
+    def test_same_mobile_send_command_fifty_times_executes_once(self):
+        room_envelope = envelope(relay_seq=1, counter=1)
+        message_envelope = envelope(relay_seq=2, counter=2)
+        room_command = {
+            "version": 1,
+            "operation_id": "room.create-0001",
+            "type": "room.create",
+            "sent_at": timestamp(),
+            "payload": {"title": "手机房间", "agent_ids": ["agent-test"]},
+        }
+        with self.connection() as conn:
+            now = timestamp()
+            conn.execute(
+                """
+                INSERT INTO agents(
+                  id, name, role, status, enabled, approval_status, created_at, updated_at
+                ) VALUES(?,?,?,?,?,?,?,?)
+                """,
+                ("agent-test", "Test Agent", "agent", "online", 1, "approved", now, now),
+            )
+            agenthub_relay.ingest_inbound_envelope(conn, room_envelope)
+            created = server.apply_relay_command(
+                conn, room_envelope["envelope_id"], room_command
+            )
+            self.assertEqual(created["status"], "succeeded")
+            room_id = created["result"]["room_id"]
+
+            message_command = {
+                "version": 1,
+                "operation_id": "message.send-0001",
+                "type": "message.send",
+                "sent_at": timestamp(),
+                "payload": {
+                    "room_id": room_id,
+                    "content": "只发送一次",
+                    "client_message_id": "message.send-0001",
+                },
+            }
+            agenthub_relay.ingest_inbound_envelope(conn, message_envelope)
+            results = [
+                server.apply_relay_command(
+                    conn, message_envelope["envelope_id"], message_command
+                )
+                for _ in range(50)
+            ]
+            self.assertEqual(results[0]["status"], "succeeded")
+            self.assertTrue(all(item.get("duplicate") for item in results[1:]))
+            self.assertEqual(
+                conn.execute(
+                    "SELECT COUNT(*) FROM messages WHERE client_message_id='message.send-0001'"
+                ).fetchone()[0],
+                1,
+            )
+            self.assertEqual(
+                conn.execute(
+                    "SELECT COUNT(*) FROM events WHERE event_type='message.created'"
+                ).fetchone()[0],
+                1,
+            )
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM deliveries").fetchone()[0], 1)
+            self.assertEqual(
+                conn.execute(
+                    "SELECT last_applied_seq FROM relay_cursor WHERE workspace_id='workspace-test' AND direction='inbound'"
+                ).fetchone()[0],
+                2,
+            )
+
     def test_keychain_master_secret_derives_stable_domain_separated_identity(self):
         first = agenthub_relay.derive_relay_identity("m" * 64)
         second = agenthub_relay.derive_relay_identity("m" * 64)

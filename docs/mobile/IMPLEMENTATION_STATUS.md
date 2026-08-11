@@ -82,6 +82,17 @@
   响应丢失后使用同一信封、counter和Idempotency-Key重试。
 - 启用Relay时Hub从Keychain主密钥派生身份并只把公开部分写入SQLite；默认仍关闭。
 
+### 2026-08-11 手机命令到桌面业务映射
+
+- 桌面HTTP与Relay命令共用房间创建、消息发送、归档/恢复和Agent暂停/恢复业务函数，
+  不维护第二套聊天写入逻辑。
+- 解密后的命令在Hub信任边界再次执行严格字段、类型、长度、时间戳和白名单校验；
+  明文旁路字段和未知字段直接拒绝。
+- Inbox、命令去重、业务写入、Event和入站游标在同一SQLite事务内完成；业务失败
+  回滚到Savepoint并保存可重放的失败结果。
+- 自动化验证同一手机发送操作连续执行50次，数据库只产生1条消息、1个
+  `message.created`事件和1组Agent投递。
+
 ### 桌面 Hub 数据基础
 
 - 新增 Relay 配置、身份、Outbox、Inbox、游标、已配对手机与命令去重表。
@@ -93,8 +104,8 @@
 
 1. 手机原生 libsodium 模块：共享算法和测试向量已冻结；仍需完成Swift/Kotlin设备密钥生成、X25519、HKDF、XChaCha20-Poly1305、Ed25519签名及WSS挑战签名并在真机跑同一向量。
 2. SQLCipher 本地缓存、密钥轮换、设备撤销后的密钥停止分发和安全删除。
-3. 桌面 Hub Relay Transport：加解密、事务Outbox/Inbox、签名HTTP客户端、WSS单次会话和顺序投递已完成；仍需Supervisor自动重连、HTTP补拉到命令执行、配对二维码和设置页。
-4. Relay到桌面再到真实Agent的端到端命令转换；当前桌面只有持久化适配基础。
+3. 桌面 Hub Relay Transport：加解密、事务Outbox/Inbox、签名HTTP客户端、WSS单次会话、顺序投递和命令到现有业务方法映射已完成；仍需Supervisor自动重连、HTTP补拉调度、加密结果回传、配对二维码和设置页。
+4. Relay到真实Agent的消息投递数据库路径已打通；仍需用本地Relay与真实Connector完成端到端联调，不能提前宣称真实手机闭环完成。
 5. 腾讯云 SES 邮件 Provider、APNs、个推及华为/小米/OPPO/vivo厂商推送 Worker。
 6. 腾讯云正式部署、备案域名、CLB/KMS/CLS、备份恢复和多节点压测。
 7. iOS CocoaPods、Xcode签名和真机包；当前机器缺少可用 CocoaPods。

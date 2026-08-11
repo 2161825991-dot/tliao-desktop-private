@@ -111,9 +111,13 @@ from agenthub_license import (
 )
 from agenthub_relay import (
     RelayConfig,
+    claim_relay_command,
+    complete_relay_command,
     ensure_relay_identity,
     ensure_relay_schema,
+    relay_command_result,
     stage_outbound_envelope,
+    validate_mobile_command,
 )
 
 try:
@@ -3169,6 +3173,251 @@ def role_target(role):
     return None
 
 
+def _relay_room_id(value):
+    text = str(value or "").strip()
+    if not text.isdigit() or int(text) < 1:
+        raise ValueError("room does not exist")
+    return int(text)
+
+
+def create_chat_room_business(
+    conn,
+    *,
+    title,
+    agent_ids,
+    text="",
+    role="general",
+    priority="normal",
+    auto_mode="balanced",
+    agent_policy="team",
+    proactive_enabled=1,
+    message_limit=40,
+    room_type="group",
+    social_daily_limit=None,
+    social_turn_limit=None,
+    validate_participants=False,
+):
+    """Create one room inside the caller's transaction."""
+
+    title = str(title or "").strip()
+    if not title:
+        raise ValueError("room title is required")
+    participants = normalize_targets(agent_ids)
+    if participants and validate_participants:
+        approved = set(registered_agent_ids(conn))
+        unknown = [agent_id for agent_id in participants if agent_id not in approved]
+        if unknown:
+            raise ValueError("room contains an unavailable agent")
+    created_at = now_iso()
+    cursor = conn.execute(
+        """
+        INSERT INTO tasks(
+          title, text, role, status, priority, participants, auto_mode, agent_policy,
+          proactive_enabled, message_limit, room_type, social_daily_limit, social_turn_limit,
+          created_at, updated_at
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """,
+        (
+            title,
+            str(text or ""),
+            role,
+            "pending",
+            priority,
+            json.dumps(participants, ensure_ascii=False),
+            auto_mode,
+            agent_policy,
+            proactive_enabled,
+            message_limit,
+            room_type,
+            social_daily_limit,
+            social_turn_limit,
+            created_at,
+            created_at,
+        ),
+    )
+    task_id = cursor.lastrowid
+    seq = emit_event(
+        conn,
+        "task.created",
+        {"task_id": task_id, "title": title, "role": role, "participants": participants},
+        task_id=task_id,
+    )
+    message = None
+    if participants and str(text).strip():
+        message = create_group_message(
+            conn,
+            {
+                "task_id": task_id,
+                "from": "user",
+                "type": "task.request",
+                "content": f"{title}\n\n{text}".strip(),
+            },
+            participants,
+        )
+    return {"room_id": str(task_id), "task_id": task_id, "seq": seq, "message": message}
+
+
+def send_chat_message_business(conn, *, room_id, content, client_message_id, sender="user"):
+    """Route and persist one chat intent inside the caller's transaction."""
+
+    task_id = _relay_room_id(room_id)
+    task = conn.execute(
+        "SELECT id, archived_at FROM tasks WHERE id=?", (task_id,)
+    ).fetchone()
+    if task is None:
+        raise ValueError("room does not exist")
+    if task["archived_at"]:
+        raise ValueError("room is archived")
+    participants = task_participants(conn, task_id)
+    agents = registered_agent_ids(conn)
+    targets = route_targets(content, agents=agents, participants=participants) or participants
+    if not targets:
+        raise ValueError("room has no available agents")
+    created = create_group_message(
+        conn,
+        {
+            "task_id": task_id,
+            "from": sender,
+            "type": "chat.message",
+            "content": str(content),
+            "client_message_id": str(client_message_id),
+        },
+        targets,
+    )
+    return {"room_id": str(task_id), "task_id": task_id, "message": created}
+
+
+def set_room_archived_business(conn, *, room_id, archived):
+    task_id = _relay_room_id(room_id)
+    existing = conn.execute("SELECT id, archived_at FROM tasks WHERE id=?", (task_id,)).fetchone()
+    if existing is None:
+        raise ValueError("room does not exist")
+    now = now_iso()
+    archived_at = now if archived else None
+    conn.execute(
+        "UPDATE tasks SET archived_at=?, updated_at=? WHERE id=?",
+        (archived_at, now, task_id),
+    )
+    seq = emit_event(
+        conn,
+        "task.archived" if archived else "task.restored",
+        {"task_id": task_id},
+        task_id=task_id,
+    )
+    return {"room_id": str(task_id), "task_id": task_id, "archived_at": archived_at, "seq": seq}
+
+
+def set_agent_enabled_business(conn, *, agent_id, enabled, require_existing=False):
+    agent_id = str(agent_id or "").strip()
+    existing = conn.execute(
+        "SELECT approval_status FROM agents WHERE id=?", (agent_id,)
+    ).fetchone()
+    if require_existing and existing is None:
+        raise ValueError("agent does not exist")
+    if enabled and existing and existing["approval_status"] != "approved":
+        raise ValueError("agent is not approved")
+    now = now_iso()
+    paused_at = None if enabled else now
+    conn.execute(
+        """
+        INSERT INTO agents(id, name, role, status, enabled, paused_at, created_at, updated_at)
+        VALUES(?,?,?,?,?,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET
+          enabled=excluded.enabled,
+          paused_at=excluded.paused_at,
+          updated_at=excluded.updated_at
+        """,
+        (agent_id, agent_id, "agent", "offline", 1 if enabled else 0, paused_at, now, now),
+    )
+    seq = emit_event(
+        conn,
+        "agent.resumed" if enabled else "agent.paused",
+        {"agent_id": agent_id, "enabled": bool(enabled)},
+    )
+    return {"agent_id": agent_id, "enabled": bool(enabled), "seq": seq}
+
+
+def apply_relay_command(conn, envelope_id, command):
+    """Apply one verified/decrypted command exactly once in this transaction."""
+
+    command = validate_mobile_command(command)
+    inbox = conn.execute(
+        "SELECT relay_seq, workspace_id FROM relay_inbox WHERE envelope_id=?",
+        (envelope_id,),
+    ).fetchone()
+    if inbox is None:
+        raise ValueError("Relay command envelope is missing")
+    command_type = command["type"]
+    created_at = now_iso()
+    if not claim_relay_command(conn, envelope_id, command_type, created_at):
+        return {"duplicate": True, **(relay_command_result(conn, envelope_id) or {})}
+
+    payload = command["payload"]
+    conn.execute("SAVEPOINT relay_command_business")
+    try:
+        if command_type == "room.create":
+            result = create_chat_room_business(
+                conn,
+                title=payload["title"],
+                agent_ids=payload["agent_ids"],
+                validate_participants=True,
+            )
+        elif command_type == "message.send":
+            result = send_chat_message_business(
+                conn,
+                room_id=payload["room_id"],
+                content=payload["content"],
+                client_message_id=payload["client_message_id"],
+            )
+        elif command_type in {"room.archive", "room.restore"}:
+            result = set_room_archived_business(
+                conn,
+                room_id=payload["room_id"],
+                archived=command_type == "room.archive",
+            )
+        else:
+            result = set_agent_enabled_business(
+                conn,
+                agent_id=payload["agent_id"],
+                enabled=command_type == "agent.resume",
+                require_existing=True,
+            )
+    except Exception as exc:
+        conn.execute("ROLLBACK TO SAVEPOINT relay_command_business")
+        conn.execute("RELEASE SAVEPOINT relay_command_business")
+        failure = {
+            "operation_id": command["operation_id"],
+            "error": {
+                "code": "invalid_request" if isinstance(exc, ValueError) else "command_failed",
+                "message": str(exc)[:200] if isinstance(exc, ValueError) else "Command could not be completed",
+            },
+        }
+        complete_relay_command(
+            conn,
+            envelope_id,
+            int(inbox["relay_seq"]),
+            inbox["workspace_id"],
+            False,
+            failure,
+            now_iso(),
+        )
+        return {"duplicate": False, "status": "failed", "result": failure}
+    else:
+        conn.execute("RELEASE SAVEPOINT relay_command_business")
+
+    success = {"operation_id": command["operation_id"], **result}
+    complete_relay_command(
+        conn,
+        envelope_id,
+        int(inbox["relay_seq"]),
+        inbox["workspace_id"],
+        True,
+        success,
+        now_iso(),
+    )
+    return {"duplicate": False, "status": "succeeded", "result": success}
+
+
 class HubHandler(BaseHTTPRequestHandler):
     server_version = "AgentHub/2.1"
     sys_version = ""
@@ -5705,8 +5954,6 @@ class HubHandler(BaseHTTPRequestHandler):
         self.send_json({"ok": True, "agents": [row_to_dict(r) for r in rows]})
 
     def handle_agent_enabled(self, agent_id, enabled):
-        now = now_iso()
-        paused_at = None if enabled else now
         with db() as conn:
             existing = conn.execute("SELECT approval_status FROM agents WHERE id=?", (agent_id,)).fetchone()
             if enabled and existing and existing["approval_status"] != "approved":
@@ -5714,23 +5961,8 @@ class HubHandler(BaseHTTPRequestHandler):
                     {"ok": False, "error": f"agent is {existing['approval_status']}; approve the invite first"},
                     status=409,
                 )
-            conn.execute(
-                """
-                INSERT INTO agents(id, name, role, status, enabled, paused_at, created_at, updated_at)
-                VALUES(?,?,?,?,?,?,?,?)
-                ON CONFLICT(id) DO UPDATE SET
-                  enabled=excluded.enabled,
-                  paused_at=excluded.paused_at,
-                  updated_at=excluded.updated_at
-                """,
-                (agent_id, agent_id, "agent", "offline", 1 if enabled else 0, paused_at, now, now),
-            )
-            seq = emit_event(
-                conn,
-                "agent.resumed" if enabled else "agent.paused",
-                {"agent_id": agent_id, "enabled": enabled},
-            )
-        self.send_json({"ok": True, "agent_id": agent_id, "enabled": enabled, "seq": seq})
+            result = set_agent_enabled_business(conn, agent_id=agent_id, enabled=enabled)
+        self.send_json({"ok": True, **result})
 
     def handle_list_relationships(self):
         context = getattr(self, "auth_context", None) or {}
@@ -6166,7 +6398,6 @@ class HubHandler(BaseHTTPRequestHandler):
         social_daily_limit = None if daily_value in (None, "") else clamp_int(daily_value, DEFAULT_SOCIAL_DAILY_LIMIT, 1, 10000)
         social_turn_limit = None if turn_value in (None, "") else clamp_int(turn_value, DEFAULT_SOCIAL_TURN_LIMIT, 1, 500)
         requested_participants = data.get("participants")
-        created_at = now_iso()
         with db() as conn:
             with immediate_transaction(conn):
                 if requested_participants is not None:
@@ -6175,52 +6406,22 @@ class HubHandler(BaseHTTPRequestHandler):
                     participants = normalize_targets(data.get("to") or role_target(role))
                     if not participants:
                         participants = registered_agent_ids(conn)
-                cur = conn.execute(
-                    """
-                    INSERT INTO tasks(
-                      title, text, role, status, priority, participants, auto_mode, agent_policy,
-                      proactive_enabled, message_limit, room_type, social_daily_limit, social_turn_limit,
-                      created_at, updated_at
-                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                    """,
-                    (
-                        title,
-                        text,
-                        role,
-                        "pending",
-                        priority,
-                        json.dumps(participants, ensure_ascii=False),
-                        auto_mode,
-                        agent_policy,
-                        proactive_enabled,
-                        message_limit,
-                        room_type,
-                        social_daily_limit,
-                        social_turn_limit,
-                        created_at,
-                        created_at,
-                    ),
-                )
-                task_id = cur.lastrowid
-                seq = emit_event(
+                result = create_chat_room_business(
                     conn,
-                    "task.created",
-                    {"task_id": task_id, "title": title, "role": role, "participants": participants},
-                    task_id=task_id,
+                    title=title,
+                    agent_ids=participants,
+                    text=text,
+                    role=role,
+                    priority=priority,
+                    auto_mode=auto_mode,
+                    agent_policy=agent_policy,
+                    proactive_enabled=proactive_enabled,
+                    message_limit=message_limit,
+                    room_type=room_type,
+                    social_daily_limit=social_daily_limit,
+                    social_turn_limit=social_turn_limit,
                 )
-                message = None
-                if participants and str(text).strip():
-                    message = create_group_message(
-                        conn,
-                        {
-                            "task_id": task_id,
-                            "from": "user",
-                            "type": "task.request",
-                            "content": f"{title}\n\n{text}".strip(),
-                        },
-                        participants,
-                    )
-        self.send_json({"ok": True, "task_id": task_id, "seq": seq, "message": message}, status=201)
+        self.send_json({"ok": True, **result}, status=201)
 
     def handle_task_settings(self, task_id):
         data = self.read_json()
@@ -6284,18 +6485,14 @@ class HubHandler(BaseHTTPRequestHandler):
         self.send_json({"ok": True, "task_id": task_id, "seq": seq})
 
     def handle_archive_task(self, task_id):
-        now = now_iso()
         with db() as conn:
-            conn.execute("UPDATE tasks SET archived_at=?, updated_at=? WHERE id=?", (now, now, task_id))
-            seq = emit_event(conn, "task.archived", {"task_id": task_id}, task_id=task_id)
-        self.send_json({"ok": True, "task_id": task_id, "archived_at": now, "seq": seq})
+            result = set_room_archived_business(conn, room_id=task_id, archived=True)
+        self.send_json({"ok": True, **result})
 
     def handle_restore_task(self, task_id):
-        now = now_iso()
         with db() as conn:
-            conn.execute("UPDATE tasks SET archived_at=NULL, updated_at=? WHERE id=?", (now, task_id))
-            seq = emit_event(conn, "task.restored", {"task_id": task_id}, task_id=task_id)
-        self.send_json({"ok": True, "task_id": task_id, "seq": seq})
+            result = set_room_archived_business(conn, room_id=task_id, archived=False)
+        self.send_json({"ok": True, **result})
 
     def handle_claim_legacy(self):
         data = self.read_json()
@@ -6962,22 +7159,14 @@ class HubHandler(BaseHTTPRequestHandler):
         enforce_group_message_limit(task_id)
         with db() as conn:
             with immediate_transaction(conn):
-                participants = task_participants(conn, task_id)
-                agents = registered_agent_ids(conn)
-                targets = route_targets(content, agents=agents, participants=participants)
-                if not targets:
-                    targets = participants
-                created = create_group_message(
+                result = send_chat_message_business(
                     conn,
-                    {
-                        "task_id": task_id,
-                        "from": sender,
-                        "type": "chat.message",
-                        "content": content,
-                        "client_message_id": client_message_id,
-                    },
-                    targets,
+                    room_id=task_id,
+                    content=content,
+                    client_message_id=client_message_id,
+                    sender=sender,
                 )
+                created = result["message"]
         blocked = [created] if created.get("quota_blocked") else []
         self.send_json(
             {

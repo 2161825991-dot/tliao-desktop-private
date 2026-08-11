@@ -269,6 +269,49 @@ def test_hub_can_pull_with_device_signature_without_user_bearer(client):
     ]
 
 
+def test_hub_can_send_encrypted_event_without_user_bearer(client):
+    tokens = authenticate(client)
+    paired = pair_devices(client, tokens["access_token"])
+    outbound = make_envelope(
+        paired["hub_private"],
+        paired["workspace_id"],
+        "hub-1",
+        2,
+        kind="event",
+        recipient_id="mobile-1",
+    )
+    body = raw_json(outbound)
+    path = "/v1/hubs/envelopes"
+    created = client.post(
+        path,
+        content=body,
+        headers=signed_headers(
+            paired["hub_private"],
+            "hub-1",
+            2,
+            "POST",
+            path,
+            body,
+            "hub-event-1",
+            None,
+        ),
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["item"]["route_type"] == "device"
+    assert created.json()["item"]["route_key"] == "mobile-1"
+    assert created.json()["item"]["envelope"]["ciphertext"] == outbound["ciphertext"]
+
+    mobile_events = client.get(
+        "/v1/events?after_seq=0",
+        headers={"Authorization": "Bearer " + tokens["access_token"]},
+    )
+    assert mobile_events.status_code == 200
+    assert any(
+        item["envelope"]["envelope_id"] == outbound["envelope_id"]
+        for item in mobile_events.json()["events"]
+    )
+
+
 def test_account_delete_removes_ciphertext_and_devices(client):
     tokens = authenticate(client)
     paired = pair_devices(client, tokens["access_token"])

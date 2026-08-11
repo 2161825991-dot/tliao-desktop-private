@@ -115,6 +115,7 @@ Hub endpoints:
 ```text
 POST   /v1/hubs/pairings
 GET    /v1/hubs/pairings/{id}
+POST   /v1/hubs/envelopes
 GET    /v1/hubs/envelopes?after_seq=
 POST   /v1/hubs/envelopes/ack
 WSS    /v1/hubs/connect
@@ -137,8 +138,10 @@ token either and is authorized by the provisional Hub device signature.
 
 The pairing status endpoint uses the same provisional Hub signature and returns
 only claim state, the six-digit comparison code and the mobile public keys.
-After activation, Hub envelope pull and ACK use the active Hub device signature
-without a user bearer token; the desktop never receives the phone account token.
+After activation, Hub envelope upload, pull and ACK use the active Hub device
+signature without a user bearer token; the desktop never receives the phone
+account token. Hub upload accepts only encrypted `event`/`snapshot` envelopes
+addressed to one active mobile device in the same workspace.
 
 Decrypted payloads must validate against `mobile-command-v1.schema.json` or
 `hub-event-v1.schema.json` before execution or local storage. Unknown command

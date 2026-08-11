@@ -9,6 +9,7 @@ import uuid
 from pathlib import Path
 
 import agenthub_relay
+import agenthub_relay_transport
 import server
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -287,6 +288,93 @@ class RelayAdapterTest(unittest.TestCase):
                     conn, replay, master_secret=master, received_at=timestamp(3)
                 )
 
+    def test_outbox_delivery_is_strictly_ordered_and_crash_retry_safe(self):
+        master = "desktop-keychain-device-secret-" + "q" * 48
+        with self.connection() as conn:
+            self.add_mobile(conn, master)
+            for index in (1, 2):
+                agenthub_relay.seal_outbound_payload(
+                    conn,
+                    master_secret=master,
+                    workspace_id="workspace-test",
+                    recipient_device_id="mobile-test",
+                    operation_id=f"event-{index}",
+                    kind="event",
+                    payload={
+                        "version": 1,
+                        "operation_id": f"event-{index}",
+                        "type": "agent.upsert",
+                        "sent_at": timestamp(),
+                        "payload": {"agent": {"id": f"agent-{index}"}},
+                    },
+                    created_at=timestamp(index),
+                    expires_at=timestamp(3600),
+                )
+
+        class SuccessfulTransport:
+            counters = []
+
+            def send_envelope(self, item, counter):
+                self.counters.append(counter)
+                return {"item": {"envelope": {"relay_seq": 100 + counter}}}
+
+        transport = SuccessfulTransport()
+        result = agenthub_relay_transport.flush_outbox(
+            self.connection, transport, now=timestamp(10)
+        )
+        self.assertEqual(result["delivered"], 2)
+        self.assertEqual(transport.counters, [1, 2])
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT status, relay_seq FROM relay_outbox ORDER BY device_counter"
+            ).fetchall()
+            self.assertEqual(
+                [(row["status"], row["relay_seq"]) for row in rows],
+                [("delivered", 101), ("delivered", 102)],
+            )
+
+    def test_outbox_stops_after_first_failure_so_counters_cannot_overtake(self):
+        master = "desktop-keychain-device-secret-" + "r" * 48
+        with self.connection() as conn:
+            self.add_mobile(conn, master)
+            for index in (1, 2):
+                agenthub_relay.seal_outbound_payload(
+                    conn,
+                    master_secret=master,
+                    workspace_id="workspace-test",
+                    recipient_device_id="mobile-test",
+                    operation_id=f"failed-event-{index}",
+                    kind="event",
+                    payload={
+                        "version": 1,
+                        "operation_id": f"failed-event-{index}",
+                        "type": "agent.upsert",
+                        "sent_at": timestamp(),
+                        "payload": {"agent": {"id": f"agent-{index}"}},
+                    },
+                    created_at=timestamp(index),
+                    expires_at=timestamp(3600),
+                )
+
+        class FailingTransport:
+            counters = []
+
+            def send_envelope(self, _item, counter):
+                self.counters.append(counter)
+                raise ConnectionError("simulated outage")
+
+        transport = FailingTransport()
+        result = agenthub_relay_transport.flush_outbox(
+            self.connection, transport, now=timestamp(10)
+        )
+        self.assertEqual(result["failed"], 1)
+        self.assertEqual(transport.counters, [1])
+        with self.connection() as conn:
+            states = conn.execute(
+                "SELECT status FROM relay_outbox ORDER BY device_counter"
+            ).fetchall()
+            self.assertEqual([row["status"] for row in states], ["failed", "queued"])
+
     def test_relay_is_disabled_by_default_and_does_not_stage_side_effects(self):
         self.assertFalse(agenthub_relay.RelayConfig.from_environment({}).enabled)
         with self.connection() as conn:
@@ -299,6 +387,26 @@ class RelayAdapterTest(unittest.TestCase):
             self.assertFalse(result["relay_queued"])
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM events").fetchone()[0], 1)
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM relay_outbox").fetchone()[0], 0)
+
+    def test_server_initializes_only_public_relay_identity_when_enabled(self):
+        original_secret = server.DEVICE_TOKEN_SECRET
+        try:
+            server.DEVICE_TOKEN_SECRET = "test-keychain-secret-" + "s" * 48
+            server.RELAY_CONFIG = agenthub_relay.RelayConfig(
+                enabled=True,
+                relay_url="http://127.0.0.1:8080",
+                workspace_id="",
+            )
+            public = server.initialize_relay_identity()
+            self.assertEqual(public["device_id"], public["device_id"])
+            self.assertNotIn("private", public)
+            with self.connection() as conn:
+                row = conn.execute("SELECT * FROM relay_identity WHERE id=1").fetchone()
+                self.assertEqual(row["device_id"], public["device_id"])
+                self.assertNotIn("private", row.keys())
+                self.assertEqual(row["relay_url"], "http://127.0.0.1:8080")
+        finally:
+            server.DEVICE_TOKEN_SECRET = original_secret
 
     def test_local_event_and_outbox_share_the_callers_transaction(self):
         server.RELAY_CONFIG = agenthub_relay.RelayConfig(

@@ -111,6 +111,7 @@ from agenthub_license import (
 )
 from agenthub_relay import (
     RelayConfig,
+    ensure_relay_identity,
     ensure_relay_schema,
     stage_outbound_envelope,
 )
@@ -1904,6 +1905,27 @@ def emit_event_with_relay_outbox(conn, event_type, payload, task_id=None, relay_
     if RELAY_CONFIG.enabled and relay_envelope is not None:
         queued = stage_outbound_envelope(conn, relay_envelope, event_seq=event_seq)
     return {"event_seq": event_seq, "relay_queued": queued}
+
+
+def initialize_relay_identity():
+    """Persist only the public half of the Keychain-derived Relay identity."""
+
+    if not RELAY_CONFIG.enabled:
+        return None
+    if not RELAY_CONFIG.relay_url:
+        raise RuntimeError("Relay is enabled but no Relay URL is configured")
+    from agenthub_relay_transport import validate_relay_url
+
+    relay_url = validate_relay_url(RELAY_CONFIG.relay_url)
+    with db() as conn:
+        with immediate_transaction(conn):
+            identity = ensure_relay_identity(
+                conn,
+                DEVICE_TOKEN_SECRET,
+                relay_url=relay_url,
+                enabled=True,
+            )
+    return identity.public_record()
 
 
 def future_iso(seconds):
@@ -7421,6 +7443,7 @@ def main():
     threading.Thread(target=_background_license_loop, daemon=True).start()
 
     init_db()
+    initialize_relay_identity()
     prune_runtime_data()
     secure_storage_permissions()
     backup_result = maintain_encrypted_backups()

@@ -679,6 +679,54 @@ def ensure_envelope_counter(envelope, auth):
         )
 
 
+@app.post("/v1/hubs/envelopes")
+async def hub_send_envelope(
+    body: RelayEnvelopeIn,
+    request: Request,
+    auth: DeviceAuth = Depends(hub_device_auth),
+    key=Depends(idempotency_key),
+    db: Session = Depends(get_db),
+):
+    """Accept one opaque Hub event for one active mobile device."""
+    ensure_envelope_counter(body, auth)
+    raw = await raw_body(request)
+    replay = idempotency_replay(db, auth.device.id, request.url.path, key, raw)
+    if replay:
+        return replay
+    if body.workspace_id != auth.device.workspace_id:
+        raise RelayError(403, "workspace_mismatch", "Envelope workspace does not match")
+    if body.kind not in {"event", "snapshot"}:
+        raise RelayError(422, "invalid_hub_envelope", "Hub may only send events or snapshots")
+    recipient = db.get(models.Device, body.recipient_device_id)
+    if (
+        not recipient
+        or recipient.device_type != "mobile"
+        or recipient.workspace_id != auth.device.workspace_id
+        or not recipient.active
+        or recipient.revoked_at
+    ):
+        raise RelayError(403, "invalid_recipient", "Recipient mobile device is not active")
+    row, created = store_envelope(
+        db,
+        body,
+        "device",
+        recipient.id,
+        settings.envelope_ttl_seconds,
+    )
+    payload = {"ok": True, "created": created, "item": routed_dict(row)}
+    status_code = 201 if created else 200
+    save_idempotency(
+        db,
+        auth.device.id,
+        request.url.path,
+        key,
+        raw,
+        status_code,
+        payload,
+    )
+    return payload_response(payload, request, status_code)
+
+
 @app.post("/v1/rooms")
 async def create_room(
     body: RelayEnvelopeIn,

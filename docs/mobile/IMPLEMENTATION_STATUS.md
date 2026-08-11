@@ -70,7 +70,17 @@
 - 操作ID确定性映射信封ID；重试复用原nonce、counter、密文和签名，不重复推进计数器。
 - 入站手机命令先验签、检查设备状态和单调计数器，再持久化及解密；重复同一信封
   幂等忽略，不同信封重放计数器拒绝。
-- 当前移动端12项、Relay 11项、共享协议/桌面Relay 16项和Hub完整64项测试通过。
+- 本里程碑提交前移动端12项、Relay 12项、共享协议/桌面Relay 23项及Hub完整71项回归通过。
+
+### 2026-08-11 桌面Relay传输基础
+
+- 新增不携带用户Bearer Token的Hub密文上传接口；只接受同工作区有效手机的
+  `event`/`snapshot`密文。
+- 新增固定签名HTTP请求、一次性WSS挑战认证、HTTPS/WSS强制、loopback开发
+  HTTP例外、响应大小和超时限制。
+- Outbox严格按设备counter顺序发送；首个失败立即停止，避免后续counter超车。
+  响应丢失后使用同一信封、counter和Idempotency-Key重试。
+- 启用Relay时Hub从Keychain主密钥派生身份并只把公开部分写入SQLite；默认仍关闭。
 
 ### 桌面 Hub 数据基础
 
@@ -83,7 +93,7 @@
 
 1. 手机原生 libsodium 模块：共享算法和测试向量已冻结；仍需完成Swift/Kotlin设备密钥生成、X25519、HKDF、XChaCha20-Poly1305、Ed25519签名及WSS挑战签名并在真机跑同一向量。
 2. SQLCipher 本地缓存、密钥轮换、设备撤销后的密钥停止分发和安全删除。
-3. 桌面 Hub Relay Transport：加解密和事务Outbox/Inbox核心已完成；仍需真实出站WSS、自动重连、HTTP补拉、配对二维码和设置页。签名配对状态、补拉和ACK服务端接口已完成。
+3. 桌面 Hub Relay Transport：加解密、事务Outbox/Inbox、签名HTTP客户端、WSS单次会话和顺序投递已完成；仍需Supervisor自动重连、HTTP补拉到命令执行、配对二维码和设置页。
 4. Relay到桌面再到真实Agent的端到端命令转换；当前桌面只有持久化适配基础。
 5. 腾讯云 SES 邮件 Provider、APNs、个推及华为/小米/OPPO/vivo厂商推送 Worker。
 6. 腾讯云正式部署、备案域名、CLB/KMS/CLS、备份恢复和多节点压测。

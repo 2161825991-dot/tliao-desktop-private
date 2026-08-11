@@ -51,14 +51,21 @@ def signed_headers(private, device_id, counter, method, path, body, key, token):
     return result
 
 
-def make_envelope(private, workspace_id, sender_id, counter, kind="command"):
+def make_envelope(
+    private,
+    workspace_id,
+    sender_id,
+    counter,
+    kind="command",
+    recipient_id="workspace",
+):
     now = utcnow()
     unsigned = {
         "version": 1,
         "envelope_id": str(uuid.uuid4()),
         "workspace_id": workspace_id,
         "sender_device_id": sender_id,
-        "recipient_device_id": "workspace",
+        "recipient_device_id": recipient_id,
         "device_counter": counter,
         "kind": kind,
         "key_id": "key-1",

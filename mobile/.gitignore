@@ -7,6 +7,7 @@ ios/
 node_modules/
 dist/
 coverage/
+/var/
 *.jks
 *.keystore
 *.mobileprovision

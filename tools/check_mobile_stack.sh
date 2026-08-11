@@ -15,8 +15,10 @@ npx expo install --check
 cd "$ROOT_DIR"
 build/runtime-venv/bin/python -m unittest \
   tests.test_mobile_protocol_contract \
-  tests.test_relay_adapter
-build/runtime-venv/bin/python -m py_compile server.py agenthub_relay.py
+  tests.test_relay_adapter \
+  tests.test_relay_crypto
+build/runtime-venv/bin/python -m py_compile \
+  server.py agenthub_relay.py tliao_relay_crypto.py
 git diff --check
 
 if [[ "${1:-}" == "--full" ]]; then

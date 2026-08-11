@@ -1,0 +1,40 @@
+{
+  "warning": "Deterministic public test material only. Never use these keys outside tests.",
+  "hub_x25519_private_hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+  "hub_x25519_public_base64": "B6N8vBQgk8i3VdwbEOhstCY3StFqqFPtC9/AsrhtHHw=",
+  "mobile_x25519_private_hex": "2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40",
+  "mobile_x25519_public_base64": "WGmv9FBUlzLLqu1eXfmzCm2jHLDldCutWtShp2jxpns=",
+  "mobile_ed25519_private_hex": "6162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80",
+  "mobile_ed25519_public_base64": "iC0Oo7KGTnpYfz5pjOpEWZmDEuZV4F+l6LURnYuqyM0=",
+  "content_key_base64": "nlz5kgyeGL7b9Gudy2cZm+uFKHbWZxLLXqteg3dMiIw=",
+  "nonce_hex": "8182838485868788898a8b8c8d8e8f909192939495969798",
+  "payload": {
+    "version": 1,
+    "operation_id": "message.vector-0001",
+    "type": "message.send",
+    "sent_at": "2026-08-11T00:00:00Z",
+    "payload": {
+      "room_id": "room-vector-1",
+      "content": "你好, t聊",
+      "client_message_id": "message.vector-0001"
+    }
+  },
+  "aad_utf8": "{\"created_at\":\"2026-08-11T00:00:00Z\",\"device_counter\":1,\"envelope_id\":\"12345678-1234-4234-8234-123456789abc\",\"expires_at\":\"2026-08-18T00:00:00Z\",\"key_id\":\"pairwise-v1\",\"kind\":\"command\",\"recipient_device_id\":\"hub-vector-1\",\"sender_device_id\":\"mobile-vector-1\",\"version\":1,\"workspace_id\":\"workspace-vector-1\"}",
+  "ciphertext_base64": "f4lbFSlOuy0LVRpVKl1uNG/CXXB2EcRV51NCrefef6Tk9RxgwLczTgItFSMkTzXo5k2oJw2idF/8RcwFic/WWLErPjWKA2P8yAHiCl37f7d3iuQ1MrKKtCuP/3tXFTAP6fRvLzGPWS68GieMbQhjfyde2grsloWdFHFEUuidrWELLDfeZTI6xP2OW8LcN+t0NC19PmpDRWRKvimgU49Ai0wrsrR4YfzAGoPt+JP/1Qa4ZiU1sHwuokzbHBe6xa/qewq+YK2w/6MPqqLE/oo28FlQeAc9mcvOogY3wZEWL3nm3w==",
+  "signature_base64": "HkRh18MqaoC7a7khYUrI6OmrRyxCOQAsOquk7OD5+QD3p0R9vikLFLkmkNrJPDMBD2BNCAvzNhPM+VEnj2o2Dw==",
+  "envelope": {
+    "version": 1,
+    "envelope_id": "12345678-1234-4234-8234-123456789abc",
+    "workspace_id": "workspace-vector-1",
+    "sender_device_id": "mobile-vector-1",
+    "recipient_device_id": "hub-vector-1",
+    "device_counter": 1,
+    "kind": "command",
+    "key_id": "pairwise-v1",
+    "created_at": "2026-08-11T00:00:00Z",
+    "expires_at": "2026-08-18T00:00:00Z",
+    "nonce": "gYKDhIWGh4iJiouMjY6PkJGSk5SVlpeY",
+    "ciphertext": "f4lbFSlOuy0LVRpVKl1uNG/CXXB2EcRV51NCrefef6Tk9RxgwLczTgItFSMkTzXo5k2oJw2idF/8RcwFic/WWLErPjWKA2P8yAHiCl37f7d3iuQ1MrKKtCuP/3tXFTAP6fRvLzGPWS68GieMbQhjfyde2grsloWdFHFEUuidrWELLDfeZTI6xP2OW8LcN+t0NC19PmpDRWRKvimgU49Ai0wrsrR4YfzAGoPt+JP/1Qa4ZiU1sHwuokzbHBe6xa/qewq+YK2w/6MPqqLE/oo28FlQeAc9mcvOogY3wZEWL3nm3w==",
+    "signature": "HkRh18MqaoC7a7khYUrI6OmrRyxCOQAsOquk7OD5+QD3p0R9vikLFLkmkNrJPDMBD2BNCAvzNhPM+VEnj2o2Dw=="
+  }
+}

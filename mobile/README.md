@@ -36,11 +36,14 @@ npm run ios
   `QueuePersistence`；接口已隔离在 `src/state/offlineQueue.ts`。
 - 正式构建不得包含 Source Map；Dev Menu、调试符号、日志和崩溃报告需按发布
   门禁再次扫描。
+- Relay密码字节规范见`../protocol/relay-crypto-v1.md`，四个平台必须通过
+  `relay-crypto-v1-test-vector.json`后才能解除`native_crypto_required`保护。
 
 ## 当前里程碑
 
 已包含邮箱验证码登录、二维码解析/扫码页面、会话与聊天UI、幂等离线发送队列、
 Agent暂停恢复UI、设备/隐私设置，以及共享 Relay 信封和 API 错误契约校验。
+Python参考加密实现、固定测试向量和TypeScript规范化JSON已经落地。
 在原生加密模块接入前，所有业务正文读写都会失败关闭，不会把明文发给Relay。
 推送厂商SDK、原生libsodium、SQLCipher、商店签名和真实端到端联调属于后续
 生产阶段，不能把当前开发壳标记为商店正式版。

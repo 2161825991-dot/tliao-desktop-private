@@ -49,6 +49,16 @@
 - 冻结手机远程命令和Hub事件JSON Schema；未知命令、越权字段和明文旁路字段均拒绝。
 - Relay自动化测试增加到11项，移动端协议测试增加到7项。
 
+### 2026-08-11 Relay Crypto v1 固定测试向量
+
+- 冻结规范化JSON、X25519、HKDF-SHA256、XChaCha20-Poly1305-IETF、
+  Ed25519签名、AAD字段和计数器/重试规则。
+- 加入Python桌面参考实现和公开的确定性测试向量；Hub侧与手机侧X25519派生结果一致。
+- 篡改密文、错误密钥、错误AAD和签名头篡改均有拒绝测试。
+- TypeScript规范化JSON与共享AAD字节完全一致，移动端测试增加到10项。
+- `PyNaCl 1.6.2`进入固定运行依赖，用于桌面Hub的libsodium兼容
+  XChaCha20-Poly1305实现；私钥仍由后续Keychain边界提供。
+
 ### 桌面 Hub 数据基础
 
 - 新增 Relay 配置、身份、Outbox、Inbox、游标、已配对手机与命令去重表。
@@ -58,7 +68,7 @@
 
 ## 尚未完成（发布阻塞）
 
-1. 手机原生 libsodium 模块：设备密钥生成、X25519、HKDF、XChaCha20-Poly1305、Ed25519签名及WSS挑战签名。
+1. 手机原生 libsodium 模块：共享算法和测试向量已冻结；仍需完成Swift/Kotlin设备密钥生成、X25519、HKDF、XChaCha20-Poly1305、Ed25519签名及WSS挑战签名并在真机跑同一向量。
 2. SQLCipher 本地缓存、密钥轮换、设备撤销后的密钥停止分发和安全删除。
 3. 桌面 Hub Relay Transport：真实出站WSS、自动重连、Outbox投递、加解密、配对二维码和设置页；签名配对状态、补拉和ACK服务端接口已完成。
 4. Relay到桌面再到真实Agent的端到端命令转换；当前桌面只有持久化适配基础。

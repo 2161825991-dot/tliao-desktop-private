@@ -58,6 +58,19 @@
 - TypeScript规范化JSON与共享AAD字节完全一致，移动端测试增加到10项。
 - `PyNaCl 1.6.2`进入固定运行依赖，用于桌面Hub的libsodium兼容
   XChaCha20-Poly1305实现；私钥仍由后续Keychain边界提供。
+- 手机TypeScript层新增固定`TliaoSecureCore`白名单接口；原先可能让私钥返回
+  JavaScript的`deviceSecrets`接口已删除。原生模块缺失时继续失败关闭。
+
+### 2026-08-11 桌面Hub端到端加密核心
+
+- 从现有Keychain注入的设备主密钥按域分离、确定性派生Hub Ed25519与X25519身份，
+  不新增明文私钥文件，SQLite只记录公开密钥。
+- Hub对每台有效手机分别执行X25519 + HKDF-SHA256并生成独立
+  XChaCha20-Poly1305密文；Relay Outbox不含消息明文。
+- 操作ID确定性映射信封ID；重试复用原nonce、counter、密文和签名，不重复推进计数器。
+- 入站手机命令先验签、检查设备状态和单调计数器，再持久化及解密；重复同一信封
+  幂等忽略，不同信封重放计数器拒绝。
+- 当前移动端12项、Relay 11项、共享协议/桌面Relay 16项和Hub完整64项测试通过。
 
 ### 桌面 Hub 数据基础
 
@@ -70,7 +83,7 @@
 
 1. 手机原生 libsodium 模块：共享算法和测试向量已冻结；仍需完成Swift/Kotlin设备密钥生成、X25519、HKDF、XChaCha20-Poly1305、Ed25519签名及WSS挑战签名并在真机跑同一向量。
 2. SQLCipher 本地缓存、密钥轮换、设备撤销后的密钥停止分发和安全删除。
-3. 桌面 Hub Relay Transport：真实出站WSS、自动重连、Outbox投递、加解密、配对二维码和设置页；签名配对状态、补拉和ACK服务端接口已完成。
+3. 桌面 Hub Relay Transport：加解密和事务Outbox/Inbox核心已完成；仍需真实出站WSS、自动重连、HTTP补拉、配对二维码和设置页。签名配对状态、补拉和ACK服务端接口已完成。
 4. Relay到桌面再到真实Agent的端到端命令转换；当前桌面只有持久化适配基础。
 5. 腾讯云 SES 邮件 Provider、APNs、个推及华为/小米/OPPO/vivo厂商推送 Worker。
 6. 腾讯云正式部署、备案域名、CLB/KMS/CLS、备份恢复和多节点压测。

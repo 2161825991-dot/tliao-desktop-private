@@ -10,6 +10,18 @@ from pathlib import Path
 
 import agenthub_relay
 import server
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+from tliao_relay_crypto import (
+    canonical_json,
+    derive_pairing_key,
+    encode_base64,
+    envelope_aad,
+    open_payload,
+    seal_payload,
+    sign_envelope,
+)
 
 
 def timestamp(offset_seconds=0):
@@ -59,6 +71,40 @@ class RelayAdapterTest(unittest.TestCase):
         connection.execute("PRAGMA foreign_keys=ON")
         return connection
 
+    def add_mobile(self, conn, master_secret, workspace="workspace-test"):
+        hub = agenthub_relay.ensure_relay_identity(
+            conn, master_secret, relay_url="http://127.0.0.1:8080", enabled=True
+        )
+        mobile_x_private = X25519PrivateKey.from_private_bytes(bytes(range(33, 65)))
+        mobile_x_public = mobile_x_private.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+        mobile_sign_private = Ed25519PrivateKey.from_private_bytes(bytes(range(97, 129)))
+        mobile_sign_public = mobile_sign_private.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+        now = timestamp()
+        conn.execute(
+            """
+            INSERT INTO paired_mobile_devices(
+              device_id, workspace_id, display_name, key_id,
+              ed25519_public_key, x25519_public_key, status,
+              created_at, updated_at
+            ) VALUES(?,?,?,?,?,?,'active',?,?)
+            """,
+            (
+                "mobile-test",
+                workspace,
+                "Test mobile",
+                "pairwise-v1",
+                encode_base64(mobile_sign_public),
+                encode_base64(mobile_x_public),
+                now,
+                now,
+            ),
+        )
+        return hub, mobile_x_private, mobile_sign_private
+
     def test_schema_migration_is_idempotent_and_preserves_existing_data(self):
         expected = {
             "relay_identity",
@@ -95,6 +141,151 @@ class RelayAdapterTest(unittest.TestCase):
             }
             self.assertIn("idx_relay_outbox_due", index_names)
             self.assertIn("idx_relay_inbox_cursor", index_names)
+
+    def test_keychain_master_secret_derives_stable_domain_separated_identity(self):
+        first = agenthub_relay.derive_relay_identity("m" * 64)
+        second = agenthub_relay.derive_relay_identity("m" * 64)
+        other = agenthub_relay.derive_relay_identity("n" * 64)
+        self.assertEqual(first, second)
+        self.assertNotEqual(first.device_id, other.device_id)
+        self.assertNotEqual(first.signing_private_key, first.encryption_private_key)
+        self.assertNotIn("private", first.public_record())
+
+    def test_outbound_envelope_is_pairwise_encrypted_and_retry_is_identical(self):
+        master = "desktop-keychain-device-secret-" + "x" * 48
+        payload = {
+            "version": 1,
+            "operation_id": "event.message-1",
+            "type": "message.upsert",
+            "sent_at": timestamp(),
+            "payload": {"message": {"content": "secret message"}},
+        }
+        with self.connection() as conn:
+            hub, mobile_x_private, _mobile_sign_private = self.add_mobile(conn, master)
+            first, created = agenthub_relay.seal_outbound_payload(
+                conn,
+                master_secret=master,
+                workspace_id="workspace-test",
+                recipient_device_id="mobile-test",
+                operation_id="event.message-1",
+                kind="event",
+                payload=payload,
+                event_seq=None,
+                created_at=timestamp(),
+                expires_at=timestamp(3600),
+            )
+            retried, retry_created = agenthub_relay.seal_outbound_payload(
+                conn,
+                master_secret=master,
+                workspace_id="workspace-test",
+                recipient_device_id="mobile-test",
+                operation_id="event.message-1",
+                kind="event",
+                payload=payload,
+                created_at=timestamp(30),
+                expires_at=timestamp(7200),
+            )
+            self.assertTrue(created)
+            self.assertFalse(retry_created)
+            self.assertEqual(first, retried)
+            self.assertEqual(
+                conn.execute("SELECT device_counter FROM relay_identity").fetchone()[0],
+                1,
+            )
+            content_key = derive_pairing_key(
+                mobile_x_private.private_bytes(
+                    serialization.Encoding.Raw,
+                    serialization.PrivateFormat.Raw,
+                    serialization.NoEncryption(),
+                ),
+                hub.encryption_public_key,
+                workspace_id="workspace-test",
+                hub_device_id=hub.device_id,
+                mobile_device_id="mobile-test",
+            )
+            plaintext = open_payload(
+                base64.b64decode(first["ciphertext"]),
+                content_key=content_key,
+                nonce=base64.b64decode(first["nonce"]),
+                aad=envelope_aad(first),
+            )
+            self.assertEqual(json.loads(plaintext), payload)
+            self.assertNotIn("secret message", first["ciphertext"])
+
+    def test_inbound_command_is_verified_decrypted_and_replay_safe(self):
+        master = "desktop-keychain-device-secret-" + "y" * 48
+        command = {
+            "version": 1,
+            "operation_id": "message.mobile-1",
+            "type": "message.send",
+            "sent_at": timestamp(),
+            "payload": {
+                "room_id": "room-1",
+                "content": "from mobile",
+                "client_message_id": "message.mobile-1",
+            },
+        }
+        with self.connection() as conn:
+            hub, mobile_x_private, mobile_sign_private = self.add_mobile(conn, master)
+            mobile_x_raw = mobile_x_private.private_bytes(
+                serialization.Encoding.Raw,
+                serialization.PrivateFormat.Raw,
+                serialization.NoEncryption(),
+            )
+            key = derive_pairing_key(
+                mobile_x_raw,
+                hub.encryption_public_key,
+                workspace_id="workspace-test",
+                hub_device_id=hub.device_id,
+                mobile_device_id="mobile-test",
+            )
+            inbound = {
+                "version": 1,
+                "envelope_id": str(uuid.uuid4()),
+                "workspace_id": "workspace-test",
+                "sender_device_id": "mobile-test",
+                "recipient_device_id": hub.device_id,
+                "device_counter": 1,
+                "kind": "command",
+                "key_id": "pairwise-v1",
+                "created_at": timestamp(),
+                "expires_at": timestamp(3600),
+                "relay_seq": 8,
+            }
+            nonce = b"z" * 24
+            inbound["nonce"] = encode_base64(nonce)
+            inbound["ciphertext"] = encode_base64(
+                seal_payload(
+                    canonical_json(command),
+                    content_key=key,
+                    nonce=nonce,
+                    aad=envelope_aad(inbound),
+                )
+            )
+            signing_private_raw = mobile_sign_private.private_bytes(
+                serialization.Encoding.Raw,
+                serialization.PrivateFormat.Raw,
+                serialization.NoEncryption(),
+            )
+            inbound["signature"] = sign_envelope(inbound, signing_private_raw)
+            opened, result = agenthub_relay.open_inbound_command(
+                conn, inbound, master_secret=master, received_at=timestamp(1)
+            )
+            self.assertTrue(result["inserted"])
+            self.assertEqual(opened, command)
+            duplicate, duplicate_result = agenthub_relay.open_inbound_command(
+                conn, inbound, master_secret=master, received_at=timestamp(2)
+            )
+            self.assertIsNone(duplicate)
+            self.assertTrue(duplicate_result["duplicate"])
+
+            replay = dict(inbound)
+            replay["envelope_id"] = str(uuid.uuid4())
+            replay["signature"] = sign_envelope(replay, signing_private_raw)
+            with self.assertRaises(agenthub_relay.RelayEnvelopeConflictError):
+                agenthub_relay.open_inbound_command(
+                    conn, replay, master_secret=master, received_at=timestamp(3)
+                )
 
     def test_relay_is_disabled_by_default_and_does_not_stage_side_effects(self):
         self.assertFalse(agenthub_relay.RelayConfig.from_environment({}).enabled)

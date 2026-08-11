@@ -9,10 +9,28 @@ outside this module.
 import base64
 import binascii
 import datetime as dt
+import hashlib
 import json
 import os
 import uuid
 from dataclasses import dataclass
+
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+from tliao_relay_crypto import (
+    canonical_json,
+    decode_base64,
+    derive_pairing_key,
+    encode_base64,
+    envelope_aad,
+    open_payload,
+    seal_payload,
+    sign_envelope,
+    verify_envelope_signature,
+)
 
 
 WIRE_FIELDS = (
@@ -76,6 +94,59 @@ class RelayConfig:
             relay_url=str(values.get("AGENT_HUB_RELAY_URL", "")).strip(),
             workspace_id=str(values.get("AGENT_HUB_RELAY_WORKSPACE_ID", "")).strip(),
         )
+
+
+@dataclass(frozen=True)
+class RelayIdentity:
+    device_id: str
+    key_id: str
+    signing_private_key: bytes
+    signing_public_key: bytes
+    encryption_private_key: bytes
+    encryption_public_key: bytes
+
+    def public_record(self):
+        return {
+            "device_id": self.device_id,
+            "key_id": self.key_id,
+            "signing_public_key": encode_base64(self.signing_public_key),
+            "encryption_public_key": encode_base64(self.encryption_public_key),
+        }
+
+
+def _derive_domain_key(master_secret, purpose):
+    if not isinstance(master_secret, str) or len(master_secret) < 32:
+        raise ValueError("Relay master secret is invalid")
+    return HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=hashlib.sha256(b"tliao-relay-identity-v1").digest(),
+        info=("tliao-relay-identity-v1:" + purpose).encode("utf-8"),
+    ).derive(master_secret.encode("utf-8"))
+
+
+def derive_relay_identity(master_secret):
+    """Derive a stable Relay identity from the Keychain-backed device secret."""
+
+    signing_seed = _derive_domain_key(master_secret, "ed25519")
+    encryption_seed = _derive_domain_key(master_secret, "x25519")
+    signing_private = Ed25519PrivateKey.from_private_bytes(signing_seed)
+    encryption_private = X25519PrivateKey.from_private_bytes(encryption_seed)
+    signing_public = signing_private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+    encryption_public = encryption_private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+    fingerprint = hashlib.sha256(signing_public + encryption_public).hexdigest()[:32]
+    return RelayIdentity(
+        device_id="hub-" + fingerprint,
+        key_id="relay-identity-v1",
+        signing_private_key=signing_seed,
+        signing_public_key=signing_public,
+        encryption_private_key=encryption_seed,
+        encryption_public_key=encryption_public,
+    )
 
 
 def _parse_timestamp(value, field):
@@ -248,6 +319,7 @@ def ensure_relay_schema(conn):
           created_at TEXT NOT NULL,
           updated_at TEXT NOT NULL,
           last_seen_at TEXT,
+          last_counter INTEGER NOT NULL DEFAULT 0 CHECK(last_counter>=0),
           revoked_at TEXT
         );
 
@@ -276,6 +348,219 @@ def ensure_relay_schema(conn):
           ON relay_command_dedup(created_at);
         """
     )
+    paired_columns = {
+        row[1] for row in conn.execute("PRAGMA table_info(paired_mobile_devices)")
+    }
+    if "last_counter" not in paired_columns:
+        conn.execute(
+            "ALTER TABLE paired_mobile_devices ADD COLUMN last_counter INTEGER NOT NULL DEFAULT 0"
+        )
+
+
+def ensure_relay_identity(conn, master_secret, relay_url="", enabled=False, now=None):
+    identity = derive_relay_identity(master_secret)
+    timestamp = now or dt.datetime.now(dt.timezone.utc).isoformat()
+    existing = conn.execute("SELECT * FROM relay_identity WHERE id=1").fetchone()
+    if existing is not None and existing["device_id"] not in {None, identity.device_id}:
+        raise RelayEnvelopeConflictError("stored Relay identity does not match device secret")
+    conn.execute(
+        """
+        INSERT INTO relay_identity(
+          id, device_id, key_id, ed25519_public_key, x25519_public_key,
+          enabled, relay_url, created_at, updated_at
+        ) VALUES(1,?,?,?,?,?,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET
+          device_id=excluded.device_id,
+          key_id=excluded.key_id,
+          ed25519_public_key=excluded.ed25519_public_key,
+          x25519_public_key=excluded.x25519_public_key,
+          enabled=excluded.enabled,
+          relay_url=excluded.relay_url,
+          updated_at=excluded.updated_at
+        """,
+        (
+            identity.device_id,
+            identity.key_id,
+            encode_base64(identity.signing_public_key),
+            encode_base64(identity.encryption_public_key),
+            1 if enabled else 0,
+            relay_url,
+            timestamp,
+            timestamp,
+        ),
+    )
+    return identity
+
+
+def _next_device_counter(conn):
+    updated = conn.execute(
+        "UPDATE relay_identity SET device_counter=device_counter+1 WHERE id=1"
+    )
+    if updated.rowcount != 1:
+        raise ValueError("Relay identity is not initialized")
+    return conn.execute(
+        "SELECT device_counter FROM relay_identity WHERE id=1"
+    ).fetchone()["device_counter"]
+
+
+def _outbox_row_as_envelope(row):
+    return {field: row[field] for field in WIRE_FIELDS}
+
+
+def _operation_envelope_id(workspace_id, recipient_device_id, operation_id):
+    return str(
+        uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"tliao-relay-v1:{workspace_id}:{recipient_device_id}:{operation_id}",
+        )
+    )
+
+
+def seal_outbound_payload(
+    conn,
+    *,
+    master_secret,
+    workspace_id,
+    recipient_device_id,
+    operation_id,
+    kind,
+    payload,
+    event_seq=None,
+    created_at=None,
+    expires_at=None,
+):
+    """Encrypt, sign and stage one recipient-specific envelope atomically.
+
+    The caller owns the surrounding SQLite transaction. A retry with the same
+    operation id returns the original nonce, counter and ciphertext.
+    """
+
+    if kind not in {"event", "snapshot"}:
+        raise ValueError("desktop outbound payload must be an event or snapshot")
+    identity = derive_relay_identity(master_secret)
+    envelope_id = _operation_envelope_id(
+        workspace_id, recipient_device_id, operation_id
+    )
+    existing = conn.execute(
+        "SELECT * FROM relay_outbox WHERE envelope_id=?", (envelope_id,)
+    ).fetchone()
+    if existing is not None:
+        return _outbox_row_as_envelope(existing), False
+    mobile = conn.execute(
+        """
+        SELECT * FROM paired_mobile_devices
+        WHERE device_id=? AND workspace_id=? AND status='active'
+        """,
+        (recipient_device_id, workspace_id),
+    ).fetchone()
+    if mobile is None:
+        raise ValueError("recipient mobile device is not active")
+    counter = _next_device_counter(conn)
+    created = created_at or dt.datetime.now(dt.timezone.utc).replace(
+        microsecond=0
+    ).isoformat().replace("+00:00", "Z")
+    expires = expires_at or (
+        dt.datetime.fromisoformat(created.replace("Z", "+00:00"))
+        + dt.timedelta(days=7)
+    ).isoformat().replace("+00:00", "Z")
+    key_id = str(mobile["key_id"])
+    envelope = {
+        "version": 1,
+        "envelope_id": envelope_id,
+        "workspace_id": workspace_id,
+        "sender_device_id": identity.device_id,
+        "recipient_device_id": recipient_device_id,
+        "device_counter": counter,
+        "kind": kind,
+        "key_id": key_id,
+        "created_at": created,
+        "expires_at": expires,
+    }
+    content_key = derive_pairing_key(
+        identity.encryption_private_key,
+        decode_base64(str(mobile["x25519_public_key"]), expected_length=32),
+        workspace_id=workspace_id,
+        hub_device_id=identity.device_id,
+        mobile_device_id=recipient_device_id,
+    )
+    nonce = os.urandom(24)
+    envelope["nonce"] = encode_base64(nonce)
+    envelope["ciphertext"] = encode_base64(
+        seal_payload(
+            canonical_json(payload),
+            content_key=content_key,
+            nonce=nonce,
+            aad=envelope_aad(envelope),
+        )
+    )
+    envelope["signature"] = sign_envelope(
+        envelope, identity.signing_private_key
+    )
+    stage_outbound_envelope(
+        conn, envelope, event_seq=event_seq, inserted_at=created
+    )
+    return envelope, True
+
+
+def open_inbound_command(conn, envelope, *, master_secret, received_at=None):
+    """Verify, persist and decrypt one mobile command inside the caller transaction."""
+
+    item = validate_relay_envelope(envelope, require_relay_seq=True)
+    identity = derive_relay_identity(master_secret)
+    if item["recipient_device_id"] not in {identity.device_id, "workspace"}:
+        raise RelayEnvelopeValidationError("envelope is not addressed to this Hub")
+    mobile = conn.execute(
+        """
+        SELECT * FROM paired_mobile_devices
+        WHERE device_id=? AND workspace_id=? AND status='active'
+        """,
+        (item["sender_device_id"], item["workspace_id"]),
+    ).fetchone()
+    if mobile is None:
+        raise RelayEnvelopeValidationError("sender mobile device is not active")
+    verify_envelope_signature(
+        item,
+        decode_base64(str(mobile["ed25519_public_key"]), expected_length=32),
+    )
+    existing = conn.execute(
+        "SELECT envelope_id FROM relay_inbox WHERE envelope_id=?",
+        (item["envelope_id"],),
+    ).fetchone()
+    if existing is not None:
+        result = ingest_inbound_envelope(conn, item, received_at=received_at)
+        return None, result
+    if item["device_counter"] <= int(mobile["last_counter"] or 0):
+        raise RelayEnvelopeConflictError("mobile device counter replayed")
+    result = ingest_inbound_envelope(conn, item, received_at=received_at)
+    content_key = derive_pairing_key(
+        identity.encryption_private_key,
+        decode_base64(str(mobile["x25519_public_key"]), expected_length=32),
+        workspace_id=item["workspace_id"],
+        hub_device_id=identity.device_id,
+        mobile_device_id=item["sender_device_id"],
+    )
+    plaintext = open_payload(
+        decode_base64(item["ciphertext"]),
+        content_key=content_key,
+        nonce=decode_base64(item["nonce"], expected_length=24),
+        aad=envelope_aad(item),
+    )
+    try:
+        command = json.loads(plaintext.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RelayEnvelopeValidationError("command plaintext is invalid JSON") from exc
+    command_type = command.get("type") if isinstance(command, dict) else None
+    if command_type not in RELAY_ALLOWED_COMMANDS:
+        raise RelayEnvelopeValidationError("command type is not allowed")
+    conn.execute(
+        "UPDATE paired_mobile_devices SET last_counter=?, last_seen_at=? WHERE device_id=?",
+        (
+            item["device_counter"],
+            received_at or item["created_at"],
+            item["sender_device_id"],
+        ),
+    )
+    return command, result
 
 
 def _same_wire_payload(row, envelope, include_relay_seq=False):

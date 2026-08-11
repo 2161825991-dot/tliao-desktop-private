@@ -29,8 +29,9 @@ npm run ios
   邮件密钥或 Hub 管理凭据。
 - Access Token 只在内存中；冷启动使用 `expo-secure-store` 中的Refresh Token
   轮换并恢复短期会话。Refresh Token写入iOS Keychain / Android Keystore。
-  设备私钥存储接口已经预留，但必须等
-  原生libsodium模块接入后才允许生成和使用真实设备身份。
+  JavaScript不提供私钥读写接口；`src/crypto/secureCore.ts`只暴露固定的
+  原生安全操作和公开身份。必须等原生libsodium模块接入后才允许生成和使用
+  真实设备身份。
 - 离线队列当前只在进程内保存正文，避免把消息明文写入 AsyncStorage。
   接入生产前须用通过安全评审的 SQLCipher + libsodium 原生适配器替换
   `QueuePersistence`；接口已隔离在 `src/state/offlineQueue.ts`。

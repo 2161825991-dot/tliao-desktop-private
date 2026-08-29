@@ -1,6 +1,6 @@
 # t聊手机版实施状态
 
-更新时间：2026-08-11
+更新时间：2026-08-29
 结论：已完成可验证的 Phase 0 和部分 Phase 1/2 工程基础，**不可发布、不可宣称真实聊天闭环完成**。
 
 ## 已完成
@@ -256,6 +256,20 @@
 - 入站信封去重/冲突、单调游标和远程命令白名单已有测试。
 - 原有 Hub 加新增协议/Relay测试共通过完整回归。
 
+### 2026-08-29 公网 Relay 单节点基线
+
+- 已在隔离的 Ubuntu 22.04 x64 服务器部署 Caddy、Relay API/Worker、
+  PostgreSQL 16 和 Redis 7；应用使用非 root 账号管理，SSH 已切换为专用密钥登录。
+- 对外只开放 22、80 和 443；Relay API、PostgreSQL 和 Redis 没有公网监听。
+  HTTPS 证书已自动签发，`/healthz`、`/readyz`和安全响应头校验通过，
+  API 文档端点在生产环境关闭。
+- Docker 数据、PostgreSQL/Redis 卷、日志、备份和 Android 构建目录统一放在
+  独立数据盘 `/srv/tliao`，应用代码与数据分离。
+- PostgreSQL 每日定时备份已启用；已把真实备份恢复到临时数据库并验证
+  9 张业务表，然后只删除临时验证库。备份文件权限为 `0600`。
+- 当前 `sslip.io` 主机名只用于内部测试，不是正式品牌域名。真机邮箱登录仍需
+  正式发信域名和 SES/SMTP Provider；生产环境不会回退到显示验证码的开发模式。
+
 ## 尚未完成（发布阻塞）
 
 1. 手机原生libsodium模块源码和依赖接入已完成；仍需接受Android SDK/NDK许可后
@@ -265,10 +279,12 @@
 3. 桌面 Hub Relay Transport：加解密、事务Outbox/Inbox、签名HTTP客户端、WSS唤醒、Supervisor自动重连、HTTP补拉、顺序投递、持久化ACK、命令业务映射、加密结果/事件回传、配对二维码、逐设备Snapshot和设置页已完成；隔离进程内的本地Relay端到端链路已通过，仍需真实网络故障验收。
 4. Relay到真实Agent的消息投递数据库路径、手机配对页、密文命令/事件同步、真实页面投影及SQLCipher持久化接线已打通，生产业务边界的整链路自动化已通过；仍需原生模块实编、Development Build及真实Connector/真机联调，不能提前宣称真实手机成品闭环完成。
 5. 腾讯云 SES 邮件 Provider、APNs、个推及华为/小米/OPPO/vivo厂商推送 Worker。
-6. 腾讯云正式部署、备案域名、CLB/KMS/CLS、备份恢复和多节点压测。
+6. 公网单节点 Relay、HTTPS 和备份恢复基线已完成；仍缺正式备案域名、
+   KMS/Secrets Manager、集中日志告警、多节点和异地备份压测。
 7. iOS完整Xcode、CocoaPods、签名和真机包；当前只有Command Line Tools。
-8. Android项目隔离JDK17和命令行工具已准备；仍缺用户接受SDK/NDK许可、安装
-   platform 36/build-tools 36/NDK 27.1/platform-tools，以及模拟器或真机、Gradle签名、R8和厂商推送SDK。
+8. Android 构建服务器已就绪且 SDK/NDK 许可已获用户明确授权；仍需完成
+   JDK 17、platform 36/build-tools 36/NDK 27.1/platform-tools 安装、原生编译、
+   内部测试签名、APK 扫描和真机安装验收。
 9. 当前 Expo/React Native 依赖审计仍报告7个中危、14个高危上游/构建链告警；不能执行会降级框架的 `npm audit fix --force`，须等待兼容修复或完成逐项安全评估。
 10. 国内隐私政策、用户协议、公司主体、开发者账号、商店素材、72小时稳定性与真实弱网验收。
 

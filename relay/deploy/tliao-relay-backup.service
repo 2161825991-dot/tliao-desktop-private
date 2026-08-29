@@ -7,7 +7,7 @@ After=docker.service
 Type=oneshot
 User=tliao
 Group=tliao
+SupplementaryGroups=docker
 ExecStart=/srv/tliao/apps/tliao/relay/deploy/backup.sh
 PrivateTmp=true
 NoNewPrivileges=true
-

@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./var/relay.db"
     redis_url: Optional[str] = None
     public_url: str = "http://127.0.0.1:8080"
+    release: str = "development"
     jwt_secret: Optional[str] = None
     code_pepper: Optional[str] = None
     push_secret: Optional[str] = None
@@ -35,6 +36,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def secure_defaults(self):
+        self.public_url = self.public_url.rstrip("/")
+        self.release = self.release.strip() or "unknown"
         if self.env == "production":
             if not self.jwt_secret or len(self.jwt_secret) < 32:
                 raise ValueError("TLIAO_JWT_SECRET must be at least 32 characters")

@@ -1,0 +1,13 @@
+[Unit]
+Description=t聊 Relay PostgreSQL backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+User=tliao
+Group=tliao
+ExecStart=/srv/tliao/apps/tliao/relay/deploy/backup.sh
+PrivateTmp=true
+NoNewPrivileges=true
+

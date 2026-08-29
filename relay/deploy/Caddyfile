@@ -1,0 +1,41 @@
+{
+	admin off
+}
+
+{$TLIAO_HOSTNAME} {
+	encode zstd gzip
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Cache-Control "no-store"
+	}
+
+	request_body {
+		max_size 3MB
+	}
+
+	handle /privacy* {
+		root * /srv
+		rewrite * /privacy.html
+		file_server
+	}
+
+	handle /terms* {
+		root * /srv
+		rewrite * /terms.html
+		file_server
+	}
+
+	handle {
+		reverse_proxy api:8080
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

@@ -12,6 +12,7 @@ from fastapi import Depends, FastAPI, Header, Query, Request, WebSocket, WebSock
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from . import models
@@ -85,7 +86,15 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="t聊 Relay", version="0.1.0", lifespan=lifespan)
+production = settings.env == "production"
+app = FastAPI(
+    title="t聊 Relay",
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url=None if production else "/docs",
+    redoc_url=None if production else "/redoc",
+    openapi_url=None if production else "/openapi.json",
+)
 if settings.cors_origin_list:
     app.add_middleware(
         CORSMiddleware,
@@ -120,6 +129,13 @@ async def protocol_headers(request: Request, call_next):
             )
     response = await call_next(request)
     response.headers["X-Request-ID"] = rid
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    if production:
+        response.headers["Strict-Transport-Security"] = (
+            "max-age=31536000; includeSubDomains"
+        )
     return response
 
 
@@ -178,7 +194,35 @@ def issue_tokens(db, user, family_id=None):
 
 @app.get("/healthz")
 def healthz():
-    return {"ok": True, "service": "tliao-relay", "version": "0.1.0"}
+    return {
+        "ok": True,
+        "service": "tliao-relay",
+        "version": "0.1.0",
+        "release": settings.release,
+    }
+
+
+@app.get("/readyz")
+def readyz(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+        if settings.redis_url:
+            code_store.redis.ping()
+    except Exception:
+        logger.warning("readiness dependency check failed", exc_info=False)
+        return JSONResponse(
+            status_code=503,
+            content={
+                "ok": False,
+                "service": "tliao-relay",
+                "release": settings.release,
+            },
+        )
+    return {
+        "ok": True,
+        "service": "tliao-relay",
+        "release": settings.release,
+    }
 
 
 @app.post("/v1/auth/email/request-code")

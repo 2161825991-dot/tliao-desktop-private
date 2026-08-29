@@ -9,18 +9,30 @@ from pathlib import Path
 
 SKIP_PARTS = {
     ".git",
+    ".gradle",
     ".agenthub-chrome-profile",
+    ".expo",
+    ".venv",
+    "Pods",
     "__pycache__",
+    "artifacts",
     "backups",
     "build",
     "dist",
     "Encrypted Backups",
+    "node_modules",
+    "output",
+    "target",
+    "tmp",
 }
 SKIP_SUFFIXES = {".db", ".log", ".dmg", ".app", ".png", ".jpg", ".jpeg", ".icns", ".pyc"}
 SECRET_PATTERNS = {
     "bearer token": re.compile(r"Bearer\s+[A-Za-z0-9._~-]{20,}", re.I),
     "device token": re.compile(r"\bahd_[A-Za-z0-9_-]{20,}\b"),
     "private key": re.compile(r'"private_key"\s*:\s*"[A-Za-z0-9_-]{20,}"'),
+    "PEM private key": re.compile(
+        r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"
+    ),
 }
 RELEASE_PRIVATE_IP = re.compile(
     r"(?<![\d.])(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|"

@@ -49,6 +49,23 @@ def test_email_code_is_single_use_and_errors_follow_shared_schema(client, caplog
     assert reused.headers["X-Request-ID"] == reused.json()["request_id"]
 
 
+def test_liveness_and_dependency_readiness_are_safe(client):
+    live = client.get("/healthz")
+    assert live.status_code == 200
+    assert live.json()["ok"] is True
+    assert live.json()["service"] == "tliao-relay"
+    assert "database_url" not in live.text
+    assert live.headers["Cache-Control"] == "no-store"
+    assert live.headers["X-Content-Type-Options"] == "nosniff"
+
+    ready = client.get("/readyz")
+    assert ready.status_code == 200
+    assert ready.json()["ok"] is True
+    assert ready.json()["service"] == "tliao-relay"
+    assert "redis" not in ready.text.lower()
+    assert "postgres" not in ready.text.lower()
+
+
 def test_refresh_token_rotates_and_reuse_revokes_family(client):
     tokens = authenticate(client)
     first = client.post(

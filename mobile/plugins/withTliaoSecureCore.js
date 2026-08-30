@@ -3,11 +3,12 @@ const {
   createRunOncePlugin,
   withAppBuildGradle,
   withAndroidManifest,
+  withProjectBuildGradle,
   withXcodeProject,
 } = require("expo/config-plugins");
 
 const PLUGIN_NAME = "with-tliao-secure-core";
-const PLUGIN_VERSION = "1.1.0";
+const PLUGIN_VERSION = "1.2.0";
 
 const SODIUM_PACKAGE_ID = "544C49414F53504D30303031";
 const SODIUM_PRODUCT_ID = "544C49414F53504D30303032";
@@ -208,7 +209,7 @@ function withSwiftSodium(config) {
 }
 
 function withAndroidSodium(config) {
-  const withDependencies = withAppBuildGradle(config, (gradleConfig) => {
+  const withAppDependencies = withAppBuildGradle(config, (gradleConfig) => {
     if (gradleConfig.modResults.language !== "groovy") {
       throw new Error("TliaoSecureCore 当前只支持 Groovy Android 构建文件");
     }
@@ -232,7 +233,35 @@ function withAndroidSodium(config) {
     gradleConfig.modResults.contents = contents;
     return gradleConfig;
   });
-  return withAndroidManifest(withDependencies, (manifestConfig) => {
+  const withInlineModuleDependencies = withProjectBuildGradle(
+    withAppDependencies,
+    (gradleConfig) => {
+      if (gradleConfig.modResults.language !== "groovy") {
+        throw new Error("TliaoSecureCore 当前只支持 Groovy Android 构建文件");
+      }
+      const marker = "// tliao-inline-module-native-dependencies";
+      if (!gradleConfig.modResults.contents.includes(marker)) {
+        gradleConfig.modResults.contents += `
+
+${marker}
+subprojects { subproject ->
+  if (subproject.name == 'expo') {
+    subproject.plugins.withId('com.android.library') {
+      subproject.dependencies {
+        implementation 'com.goterl:lazysodium-android:5.2.0@aar'
+        implementation 'net.java.dev.jna:jna:5.19.1@aar'
+        implementation 'net.zetetic:sqlcipher-android:4.17.0@aar'
+        implementation 'androidx.sqlite:sqlite:2.6.2'
+      }
+    }
+  }
+}
+`;
+      }
+      return gradleConfig;
+    },
+  );
+  return withAndroidManifest(withInlineModuleDependencies, (manifestConfig) => {
     const application =
       manifestConfig.modResults.manifest.application?.[0]?.$;
     if (!application) throw new Error("无法找到 Android application 清单");

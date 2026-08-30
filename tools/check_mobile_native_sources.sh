@@ -37,6 +37,10 @@ grep -Fq "com.goterl:lazysodium-android:5.2.0@aar" android/app/build.gradle
 grep -Fq "net.java.dev.jna:jna:5.19.1@aar" android/app/build.gradle
 grep -Fq "net.zetetic:sqlcipher-android:4.17.0@aar" android/app/build.gradle
 grep -Fq "androidx.sqlite:sqlite:2.6.2" android/app/build.gradle
+grep -Fq "tliao-inline-module-native-dependencies" android/build.gradle
+grep -Fq "if (subproject.name == 'expo')" android/build.gradle
+grep -Fq "com.goterl:lazysodium-android:5.2.0@aar" android/build.gradle
+grep -Fq "net.zetetic:sqlcipher-android:4.17.0@aar" android/build.gradle
 grep -Fq 'android:allowBackup="false"' android/app/src/main/AndroidManifest.xml
 
 EXPO_NO_TELEMETRY=1 npx expo prebuild --platform ios --no-install >/dev/null

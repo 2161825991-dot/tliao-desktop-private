@@ -21,3 +21,7 @@ PostgreSQL、Redis、HTTPS/WSS、托管密钥和脱敏日志。任何本地开�
 2. 移动端能登录、扫码、浏览会话、发送本地队列消息并展示 Agent 状态。
 3. Hub 建立 Relay 表结构并提供不泄露管理员凭据的适配接口。
 4. 三端共享契约测试通过。
+
+Android ARM64内部测试包已经生成；复现构建、签名边界、APK扫描和真机安装步骤见
+[ANDROID_INTERNAL_BUILD.md](./ANDROID_INTERNAL_BUILD.md)。该包只用于真机联调，
+正式邮件Provider、推送、商店签名和双端真机验收仍未完成。

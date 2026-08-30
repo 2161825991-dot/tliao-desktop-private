@@ -1,7 +1,8 @@
 # t聊手机版实施状态
 
-更新时间：2026-08-29
-结论：已完成可验证的 Phase 0 和部分 Phase 1/2 工程基础，**不可发布、不可宣称真实聊天闭环完成**。
+更新时间：2026-08-30
+结论：公网Relay基线和Android ARM64内部测试APK已经完成并通过自动化安全/E2E门禁；
+**可进入Android真机联调，但尚不是应用商店正式版，不能宣称双端真机验收完成**。
 
 ## 已完成
 
@@ -270,38 +271,66 @@
 - 当前 `sslip.io` 主机名只用于内部测试，不是正式品牌域名。真机邮箱登录仍需
   正式发信域名和 SES/SMTP Provider；生产环境不会回退到显示验证码的开发模式。
 
+### 2026-08-30 Android ARM64内部测试包
+
+- 服务器已安装并实际使用OpenJDK 17、Node 22、Android platform/build-tools 36、
+  NDK 27.1.12297006、CMake 3.22.1和platform-tools；Android SDK/NDK许可已由用户
+  明确授权并接受。
+- 真实Release编译暴露并修复两个仅靠静态检查无法发现的问题：Expo Inline Kotlin
+  模块缺少libsodium/SQLCipher编译依赖，以及JNA可选桌面AWT引用导致R8失败。最终
+  `TliaoSecureCore`和`TliaoEncryptedCache`均完成真实Kotlin编译。
+- 已生成`tliao-android-0.1.0-internal-arm64.apk`：包名`com.tliao.mobile`、
+  minSdk 24、targetSdk 36、仅`arm64-v8a`，Hermes、R8和资源收缩均启用；包内确认
+  含`libsodium.so`、`libsqlcipher.so`和`libjnidispatch.so`。
+- APK使用Android v2签名并通过`apksigner`验证；当前证书是内部测试Debug证书，
+  不是应用商店正式签名。SHA-256为
+  `5401678f77ea381fa6143ae1adeffbd43e452d86d28b31b84b141aed23125c60`。
+- 最终Manifest阻止`RECORD_AUDIO`、`SYSTEM_ALERT_WINDOW`及旧读写存储权限；APK扫描
+  未发现TS/TSX/JSX/Python源文件、Source Map、数据库、私钥、开发路径、Dev Launcher
+  或Dev Menu。公开Relay HTTPS地址已在Metro生产嵌入产物中验证。
+- 回归证据：Relay 20项、移动端30项、协议/桌面Relay 29项全部通过；单独的密文聊天
+  E2E测试通过，实际覆盖50次幂等提交、Hub唯一写入、Agent回包、手机验签解密，以及
+  Relay数据库/API/日志明文零泄漏。
+- 可复现构建和真机安装说明见`docs/mobile/ANDROID_INTERNAL_BUILD.md`，自动构建门禁见
+  `tools/build_android_internal.sh`。APK位于本机Git忽略目录`artifacts/mobile/`，不上传
+  GitHub源码仓库。
+
 ## 尚未完成（发布阻塞）
 
-1. 手机原生libsodium模块源码和依赖接入已完成；仍需接受Android SDK/NDK许可后
-   实际编译Kotlin，并在安装完整Xcode/CocoaPods后实际编译Swift，随后让两台真机
-   跑同一固定测试向量。未经这些证据不能解除发布阻塞。
-2. SQLCipher 本地缓存、游标/投影/离线队列原子持久化、账号删除和远端撤销后的主动安全清除源码已完成；仍需双端实编、数据库头/错密钥/进程重启验收及配对密钥轮换。
+1. Android原生libsodium模块已实编进入APK；iOS仍需安装完整Xcode/CocoaPods并实际
+   编译Swift，随后让Android与iOS真机跑同一固定测试向量。
+2. Android SQLCipher已实编进入APK；仍需Android真机数据库头/错密钥/进程重启验收，
+   iOS实编，以及配对密钥轮换验收。
 3. 桌面 Hub Relay Transport：加解密、事务Outbox/Inbox、签名HTTP客户端、WSS唤醒、Supervisor自动重连、HTTP补拉、顺序投递、持久化ACK、命令业务映射、加密结果/事件回传、配对二维码、逐设备Snapshot和设置页已完成；隔离进程内的本地Relay端到端链路已通过，仍需真实网络故障验收。
-4. Relay到真实Agent的消息投递数据库路径、手机配对页、密文命令/事件同步、真实页面投影及SQLCipher持久化接线已打通，生产业务边界的整链路自动化已通过；仍需原生模块实编、Development Build及真实Connector/真机联调，不能提前宣称真实手机成品闭环完成。
+4. Relay到真实Agent的消息投递数据库路径、手机配对页、密文命令/事件同步、真实页面投影及SQLCipher持久化接线已打通，Android内部测试APK已产出；仍需真实Connector和Android真机联调，不能提前宣称真实手机成品闭环完成。
 5. 腾讯云 SES 邮件 Provider、APNs、个推及华为/小米/OPPO/vivo厂商推送 Worker。
 6. 公网单节点 Relay、HTTPS 和备份恢复基线已完成；仍缺正式备案域名、
    KMS/Secrets Manager、集中日志告警、多节点和异地备份压测。
 7. iOS完整Xcode、CocoaPods、签名和真机包；当前只有Command Line Tools。
-8. Android 构建服务器已就绪且 SDK/NDK 许可已获用户明确授权；仍需完成
-   JDK 17、platform 36/build-tools 36/NDK 27.1/platform-tools 安装、原生编译、
-   内部测试签名、APK 扫描和真机安装验收。
-9. 当前 Expo/React Native 依赖审计仍报告7个中危、14个高危上游/构建链告警；不能执行会降级框架的 `npm audit fix --force`，须等待兼容修复或完成逐项安全评估。
+8. Android工具链、原生编译、内部测试签名和APK扫描已完成；剩余阻塞是独立正式
+   签名密钥、Android真机安装/弱网/重启验收及应用商店构建。
+9. 当前`npm audit --omit=dev`报告10个中危、4个高危上游构建链告警：高危来自
+   Metro使用的`image-size`解析器，中危来自Xcode配置链的旧`uuid`。这些模块未进入
+   APK运行时，但构建输入仍必须来自受控仓库；不能执行会把Expo降级到46的
+   `npm audit fix --force`，须等待SDK兼容修复或单独验证无破坏升级。
 10. 国内隐私政策、用户协议、公司主体、开发者账号、商店素材、72小时稳定性与真实弱网验收。
 
 ## 当前可做什么
 
-- 评审协议、威胁模型、API和数据库模型。
-- 本地运行 Relay 自动化测试。
-- 预览手机UI、验证登录请求和二维码格式。
+- 安装Android ARM64内部测试APK并开始公网Relay、桌面Hub和真实Connector真机联调。
+- 运行Relay、移动端、协议/桌面Relay自动化及密文聊天E2E测试。
+- 评审协议、威胁模型、API、数据库模型和APK安全扫描证据。
 - 由移动端、云端、桌面端三条工作流在固定契约上继续开发。
 
-当前不能做：在真机上通过外网与真实Agent安全聊天、接收正式推送或提交应用商店。
+当前不能做：使用正式邮件验证码完成公开注册、接收正式厂商推送、提交应用商店或宣称
+iOS/Android双端真机闭环完成。
 
 ## 验证命令
 
 ```bash
 ./tools/check_mobile_stack.sh
 ./tools/check_mobile_stack.sh --full
+./tools/build_android_internal.sh
 ```
 
 `--full` 会额外运行完整 Hub 回归和 Expo Doctor。CocoaPods/JDK 等系统工具缺失会作为环境阻塞明确失败，不得被误报为通过。

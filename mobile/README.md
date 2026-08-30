@@ -55,16 +55,18 @@ npm run ios
 Event游标补拉、逐设备加密Snapshot、幂等离线发送队列、设备/隐私设置，以及共享
 Relay信封和API错误契约校验。Python参考加密实现、固定测试向量和TypeScript规范化
 JSON已经落地。iOS/Android原生安全源码、依赖固定、Keychain/Keystore密钥边界、
-签名、密钥协商、密文信封及重放计数器已经接入；当前机器尚未完成原生编译和
-固定向量真机验收。SQLCipher双端源码与依赖已经接入但尚未实编验收；推送厂商SDK、商店签名和真实端到端联调仍属于
-后续生产阶段，不能把当前开发壳标记为商店正式版。
+签名、密钥协商、密文信封及重放计数器已经接入。Android原生安全核心和SQLCipher
+已在Ubuntu构建服务器完成真实Kotlin/NDK编译，并产出ARM64内部测试APK；iOS实编、
+双端固定向量真机验收、推送厂商SDK、商店签名和真实Connector联调仍属于后续生产
+阶段，不能把当前内部包标记为商店正式版。Android构建说明见
+`../docs/mobile/ANDROID_INTERNAL_BUILD.md`。
 
 仓库级隔离验收已经证明手机密文请求可通过真实Relay API进入桌面Hub、生成唯一
 Agent投递，并把Hub事件及Agent回复逐设备加密返回手机；同一请求连续50次仍只写入
 一次，Relay数据库和日志不出现消息明文。该证据不等于iOS/Android真机验收：原生
-Development Build、SQLCipher数据库头/错密钥/重启测试和真实Connector联调仍必须完成。
-当前自动化证明双端共享业务链路可用，但没有在iPhone和Android真机上完成安装前，
-不能把工程标为可交付手机App。
+Development Build的Android产物已生成，但SQLCipher数据库头/错密钥/重启测试、真实
+Connector联调和iOS Development Build仍必须完成。当前自动化证明共享业务链路可用，
+但没有完成Android和iPhone真机验收前，不能把工程标为正式可交付手机App。
 
 SQLCipher Community Edition的二进制分发声明见`THIRD_PARTY_NOTICES.md`，正式包
 必须在“关于/开源许可”页面或随包文档中保留该声明。

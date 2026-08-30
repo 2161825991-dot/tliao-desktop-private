@@ -42,6 +42,17 @@ grep -Fq "if (subproject.name == 'expo')" android/build.gradle
 grep -Fq "com.goterl:lazysodium-android:5.2.0@aar" android/build.gradle
 grep -Fq "net.zetetic:sqlcipher-android:4.17.0@aar" android/build.gradle
 grep -Fq 'android:allowBackup="false"' android/app/src/main/AndroidManifest.xml
+for permission in \
+  android.permission.RECORD_AUDIO \
+  android.permission.SYSTEM_ALERT_WINDOW \
+  android.permission.READ_EXTERNAL_STORAGE \
+  android.permission.WRITE_EXTERNAL_STORAGE; do
+  if ! grep -F "android:name=\"$permission\"" android/app/src/main/AndroidManifest.xml |
+    grep -Fq 'tools:node="remove"'; then
+    echo "Android permission is not blocked: $permission" >&2
+    exit 1
+  fi
+done
 grep -Fq "tliao-jna-android-r8" android/app/proguard-rules.pro
 grep -Fq -- "-dontwarn java.awt.Component" android/app/proguard-rules.pro
 

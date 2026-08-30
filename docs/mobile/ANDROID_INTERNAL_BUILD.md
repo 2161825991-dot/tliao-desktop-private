@@ -1,0 +1,105 @@
+# t聊 Android 内部测试包构建与交付
+
+本文记录 `t聊 0.1.0` Android ARM64 内部测试包的可复现构建方式。该包用于真机联调，
+不是应用商店正式发行包。
+
+## 1. 已验证环境
+
+- Ubuntu 22.04 x86_64
+- OpenJDK 17
+- Node.js 22
+- Android platform 36、build-tools 36.0.0
+- Android NDK 27.1.12297006
+- CMake 3.22.1
+- Expo SDK 57、React Native 0.86.3、Hermes
+
+服务器示例目录：
+
+```text
+/srv/tliao/build/android-sdk
+/srv/tliao/build/gradle-home
+/srv/tliao/build/tliao-src
+/srv/tliao/build/artifacts
+```
+
+Android SDK、NDK许可必须由有权人员显式接受。仓库和构建日志不得保存服务器密码、
+SSH私钥、Relay生产密钥、邮箱密钥或应用商店签名私钥。
+
+## 2. 构建输入
+
+正式嵌入包内的三个地址必须使用 HTTPS：
+
+```bash
+export EXPO_PUBLIC_RELAY_URL=https://<relay-host>
+export EXPO_PUBLIC_PRIVACY_URL=https://<relay-host>/privacy
+export EXPO_PUBLIC_TERMS_URL=https://<relay-host>/terms
+```
+
+`EXPO_PUBLIC_*` 是公开配置，会进入客户端。严禁把 Token、Hub管理员凭据、推送私钥、
+邮件密钥或数据库密码放入这些变量。
+
+## 3. 一键构建
+
+```bash
+export ANDROID_HOME=/srv/tliao/build/android-sdk
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+export GRADLE_USER_HOME=/srv/tliao/build/gradle-home
+export PATH=/srv/tliao/build/toolchains/node-current/bin:$PATH
+
+./tools/build_android_internal.sh
+```
+
+脚本会执行：
+
+1. `npm ci`、TypeScript检查、30项移动端测试和Expo依赖检查；
+2. 从锁文件重新生成Android原生工程；
+3. 真实编译Kotlin、CMake、libsodium和SQLCipher；
+4. 用Hermes生成字节码，启用R8混淆和资源收缩；
+5. 固定只构建`arm64-v8a`；
+6. 验证APK签名、ABI、原生加密库及禁止权限；
+7. 拒绝包含原始TS/TSX/Python、Source Map、数据库或密钥文件的包；
+8. 输出APK及SHA-256文件到被Git忽略的`artifacts/mobile/`。
+
+4核8GB机器必须保留脚本中的单Worker和2GB JVM限制。实际测试中，未限制并发的R8会
+占满内存并拖慢SSH；限制后完整增量构建约3分钟，全量预构建约8分钟。
+
+## 4. 当前内部包
+
+```text
+文件：tliao-android-0.1.0-internal-arm64.apk
+包名：com.tliao.mobile
+版本：0.1.0 (versionCode 1)
+最低系统：Android 7.0 / API 24
+目标SDK：36
+ABI：arm64-v8a
+签名：Android Debug证书，仅限内部测试
+```
+
+当前测试包使用生成的Debug证书，便于直接安装。后续版本若更换签名，Android不会允许
+覆盖安装，需先卸载旧测试包。商店发布必须使用独立、备份并受控的正式签名密钥重新构建。
+
+## 5. 真机安装
+
+启用Android手机“开发者选项”和USB调试后：
+
+```bash
+adb devices
+adb install -r artifacts/mobile/0.1.0-internal/tliao-android-0.1.0-internal-arm64.apk
+```
+
+安装前先核对SHA-256文件。安装后至少验证：
+
+- 邮箱登录（生产邮件Provider配置完成后）；
+- 扫描桌面配对二维码并核对6位确认码；
+- 创建会话、发送消息、收到真实Agent回复；
+- 手机/桌面/Relay分别断网和重启后的补拉与去重；
+- 撤销手机后无法继续同步，且本地工作区密钥和SQLCipher缓存被清除；
+- 连续触发同一发送操作50次，Hub只生成一条消息和一个事件。
+
+## 6. 安全边界
+
+内部包已阻止录音、悬浮窗和旧存储权限。相机仅用于二维码，通知用于消息提醒，
+KeyStore/生物识别用于保护设备密钥。APK只含Hermes字节码，不含工程源文件或Source Map。
+
+本地二进制仍可被专业人员逆向，不能承诺“绝对无法逆向”。当前门禁的准确承诺是：普通
+用户无法从安装包直接取得原始TS/Kotlin工程、Source Map、生产秘密或桌面管理员凭据。

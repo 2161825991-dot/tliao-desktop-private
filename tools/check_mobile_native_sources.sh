@@ -42,6 +42,8 @@ grep -Fq "if (subproject.name == 'expo')" android/build.gradle
 grep -Fq "com.goterl:lazysodium-android:5.2.0@aar" android/build.gradle
 grep -Fq "net.zetetic:sqlcipher-android:4.17.0@aar" android/build.gradle
 grep -Fq 'android:allowBackup="false"' android/app/src/main/AndroidManifest.xml
+grep -Fq "tliao-jna-android-r8" android/app/proguard-rules.pro
+grep -Fq -- "-dontwarn java.awt.Component" android/app/proguard-rules.pro
 
 EXPO_NO_TELEMETRY=1 npx expo prebuild --platform ios --no-install >/dev/null
 grep -Fq "https://github.com/jedisct1/swift-sodium.git" ios/t.xcodeproj/project.pbxproj

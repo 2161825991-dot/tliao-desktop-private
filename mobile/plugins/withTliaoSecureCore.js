@@ -3,12 +3,15 @@ const {
   createRunOncePlugin,
   withAppBuildGradle,
   withAndroidManifest,
+  withDangerousMod,
   withProjectBuildGradle,
   withXcodeProject,
 } = require("expo/config-plugins");
+const fs = require("fs");
+const path = require("path");
 
 const PLUGIN_NAME = "with-tliao-secure-core";
-const PLUGIN_VERSION = "1.2.0";
+const PLUGIN_VERSION = "1.3.0";
 
 const SODIUM_PACKAGE_ID = "544C49414F53504D30303031";
 const SODIUM_PRODUCT_ID = "544C49414F53504D30303032";
@@ -261,13 +264,38 @@ subprojects { subproject ->
       return gradleConfig;
     },
   );
-  return withAndroidManifest(withInlineModuleDependencies, (manifestConfig) => {
+  const withSecureManifest = withAndroidManifest(
+    withInlineModuleDependencies,
+    (manifestConfig) => {
     const application =
       manifestConfig.modResults.manifest.application?.[0]?.$;
     if (!application) throw new Error("无法找到 Android application 清单");
     application["android:allowBackup"] = "false";
     return manifestConfig;
-  });
+    },
+  );
+  return withDangerousMod(withSecureManifest, [
+    "android",
+    async (modConfig) => {
+      const proguardPath = path.join(
+        modConfig.modRequest.platformProjectRoot,
+        "app",
+        "proguard-rules.pro",
+      );
+      const marker = "# tliao-jna-android-r8";
+      let contents = await fs.promises.readFile(proguardPath, "utf8");
+      if (!contents.includes(marker)) {
+        contents += `
+
+${marker}
+# JNA exposes an optional desktop-only window helper. Android has no java.awt.
+-dontwarn java.awt.Component
+`;
+        await fs.promises.writeFile(proguardPath, contents, "utf8");
+      }
+      return modConfig;
+    },
+  ]);
 }
 
 function withTliaoSecureCore(config) {

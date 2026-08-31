@@ -12,7 +12,7 @@
 Android包：artifacts/mobile/0.1.0-internal/tliao-android-0.1.0-internal-arm64.apk
 APK SHA-256：5401678f77ea381fa6143ae1adeffbd43e452d86d28b31b84b141aed23125c60
 macOS包：desktop/src-tauri/target/release/bundle/dmg/t聊_0.1.3_aarch64.dmg
-DMG SHA-256：e38ebcd0a70e3e042941aa8ed4847edf49b7448834adcbd1a3fdfeb53f747a72
+DMG SHA-256：cd073a666a6981901ce5511d361a2ae27edbf2268a5d81706ea82c33d712b569
 ```
 
 两个包目前都是内部签名：Android使用测试证书，macOS使用本地固定身份签名且未公证。

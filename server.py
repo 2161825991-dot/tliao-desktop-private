@@ -320,6 +320,20 @@ def notify_agent_waiters(agent_id):
             pass
 
 
+def notify_all_agent_waiters():
+    with AGENT_WAITERS_LOCK:
+        waiters = [
+            item
+            for agent_waiters in AGENT_WAITERS.values()
+            for item in agent_waiters
+        ]
+    for loop, event in waiters:
+        try:
+            loop.call_soon_threadsafe(event.set)
+        except RuntimeError:
+            pass
+
+
 def new_id(prefix):
     return f"{prefix}_{uuid.uuid4().hex}"
 
@@ -1090,6 +1104,45 @@ def maintain_encrypted_backups():
         "weekly": len(list(BACKUP_DIR.glob("weekly-*.ahb"))),
         "restore_verified": verified,
     }
+
+
+def run_deferred_startup_maintenance():
+    """Run non-critical database housekeeping without delaying Hub readiness.
+
+    Large customer databases can make the SQLite Backup API take longer than
+    the desktop identity-handshake deadline. Identity proof and the loopback
+    service must become available first; pruning and encrypted backups remain
+    best-effort startup maintenance and use their own SQLite connections.
+    """
+    try:
+        prune_runtime_data()
+        backup_result = maintain_encrypted_backups()
+    except Exception as exc:
+        backup_result = {
+            "ok": False,
+            "error": type(exc).__name__,
+        }
+        print(
+            f"[t聊 维护] 后台备份维护失败：{type(exc).__name__}",
+            flush=True,
+        )
+    record_security_event(
+        "backup.maintenance",
+        severity="info" if backup_result.get("ok") else "warning",
+        actor_type="system",
+        actor_id="hub",
+        details=backup_result,
+    )
+
+
+def start_deferred_startup_maintenance():
+    thread = threading.Thread(
+        target=run_deferred_startup_maintenance,
+        name="tliao-startup-maintenance",
+        daemon=True,
+    )
+    thread.start()
+    return thread
 
 
 def source_ip_fingerprint(address):
@@ -8206,15 +8259,20 @@ async def run_asgi_servers(bindings):
 
     loop = asyncio.get_running_loop()
     stopping = asyncio.Event()
+
+    def request_stop():
+        stopping.set()
+        notify_all_agent_waiters()
+
     for signal_value in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         try:
-            loop.add_signal_handler(signal_value, stopping.set)
+            loop.add_signal_handler(signal_value, request_stop)
         except (NotImplementedError, RuntimeError):
             pass
     stop_task = asyncio.create_task(stopping.wait())
     done, _pending = await asyncio.wait([*tasks, stop_task], return_when=asyncio.FIRST_COMPLETED)
     if stop_task not in done:
-        stopping.set()
+        request_stop()
     for server in servers:
         server.should_exit = True
     await asyncio.gather(*tasks, return_exceptions=True)
@@ -8330,20 +8388,12 @@ def main():
     init_db()
     initialize_relay_identity()
     start_relay_supervisor()
-    prune_runtime_data()
     secure_storage_permissions()
-    backup_result = maintain_encrypted_backups()
-    record_security_event(
-        "backup.maintenance",
-        severity="info" if backup_result.get("ok") else "warning",
-        actor_type="system",
-        actor_id="hub",
-        details=backup_result,
-    )
     ACTIVE_AGENT_HOST = resolve_agent_host(args.agent_host)
     ACTIVE_AGENT_PORT = args.agent_port
     start_desktop_parent_watchdog()
     send_desktop_identity_proof(args.port)
+    start_deferred_startup_maintenance()
     use_asgi = args.runtime in {"asgi", "auto"}
     if use_asgi:
         if uvicorn is None:

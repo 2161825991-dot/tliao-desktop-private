@@ -1,11 +1,16 @@
 # t聊桌面壳生产化与功能接入实施报告
 
-更新时间：2026-07-27  
-桌面壳版本：0.1.2  
+更新时间：2026-08-31
+桌面壳版本：0.1.3
 内置 Hub 版本：2.0.0  
 目标平台：macOS ARM64
 
 ## 1. 本轮结论
+
+2026-08-31 复验已修复真实大数据库启动超时、前端灰屏和长轮询退出噪声，最终
+App 已安装到 `/Applications/t聊.app` 并显示真实会话。Python 78 项、Relay
+20 项、桌面 React 10 项、手机端 30 项、Rust 6 项及 App/DMG 安全门禁全部
+通过。详细证据见 `desktop/reports/QA_RELEASE_CHECK_2026-08-31.md`。
 
 本轮已把原来的 Tauri Slice 0 推进为可独立打包的 macOS ARM64 内部测试版，
 并完成真实聊天、Agent 管理与四类邀请的界面和接口接入。生成的 App 不再依赖
@@ -110,11 +115,11 @@ Developer ID、公证凭据和签名更新源。构建系统会明确标记 `not
 
 最终内部测试 DMG：
 
-`desktop/src-tauri/target/release/bundle/dmg/t聊_0.1.2_aarch64.dmg`
+`desktop/src-tauri/target/release/bundle/dmg/t聊_0.1.3_aarch64.dmg`
 
 SHA-256：
 
-`f518b8a9b2d73e5d0414426b74392a9b0c500fc10b2d0b6f52a6759e62ca5ec6`
+`cd073a666a6981901ce5511d361a2ae27edbf2268a5d81706ea82c33d712b569`
 
 ## 4. 尚未完成或需要外部条件
 
@@ -159,7 +164,7 @@ SHA-256：
 
 ## 6. 交付注意事项
 
-- 本轮没有推送 GitHub。
+- 本轮源代码、复验报告及最终内部测试安装包会推送到私密 GitHub。
 - 新版已经安装到 `/Applications/t聊.app` 并从该位置正常运行。
 - 桌面及项目目录中的 7 个旧/测试 `t聊.app` 已移动到
   `/Users/mhc/t聊旧版与测试构建.noindex/2026-07-27-cleanup`，没有永久删除；

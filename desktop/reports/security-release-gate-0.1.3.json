@@ -1,0 +1,13 @@
+{
+  "verifiedAt": "2026-08-31T12:23:35.007Z",
+  "app": "/Users/mhc/Documents/Codex/2026-05-29/agent-open-claw-hermes/agent-hub-local/desktop/src-tauri/target/release/bundle/macos/t聊.app",
+  "appFiles": 7,
+  "scanTargets": 5,
+  "pyinstallerEntries": 323,
+  "dmg": "/Users/mhc/Documents/Codex/2026-05-29/agent-open-claw-hermes/agent-hub-local/desktop/src-tauri/target/release/bundle/dmg/t聊_0.1.3_aarch64.dmg",
+  "dmgSha256": "cd073a666a6981901ce5511d361a2ae27edbf2268a5d81706ea82c33d712b569",
+  "codeSignatureVerified": true,
+  "violations": [],
+  "passed": true,
+  "reverseEngineeringNotice": "No raw source, source maps, known secrets, or development paths were found. Native binaries can never be guaranteed impossible to reverse engineer."
+}

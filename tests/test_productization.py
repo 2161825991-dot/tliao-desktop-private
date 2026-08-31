@@ -1022,5 +1022,18 @@ class ExistingDatabaseMigrationTest(unittest.TestCase):
             )
 
 
+class DesktopStartupOrderingTest(unittest.TestCase):
+    def test_identity_proof_precedes_deferred_backup_maintenance(self):
+        source = (ROOT / "server.py").read_text(encoding="utf-8")
+        main_source = source[source.index("def main():") :]
+        proof_index = main_source.index("send_desktop_identity_proof(args.port)")
+        maintenance_index = main_source.index("start_deferred_startup_maintenance()")
+        self.assertLess(proof_index, maintenance_index)
+
+        synchronous_startup = main_source[:maintenance_index]
+        self.assertNotIn("maintain_encrypted_backups()", synchronous_startup)
+        self.assertNotIn("prune_runtime_data()", synchronous_startup)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

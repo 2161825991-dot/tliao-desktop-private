@@ -697,7 +697,10 @@ fn verify_identity(
     nonce: &str,
     secret: &str,
 ) -> Result<(), String> {
-    let deadline = Instant::now() + Duration::from_secs(8);
+    // A packaged Python sidecar may need a few seconds to unpack and validate
+    // a large existing schema. Slow backup/pruning work is deferred by the
+    // Hub, while this bounded window still rejects a missing identity proof.
+    let deadline = Instant::now() + Duration::from_secs(15);
     let mut stream = loop {
         match listener.accept() {
             Ok((stream, _)) => break stream,

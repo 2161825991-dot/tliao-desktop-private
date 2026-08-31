@@ -166,6 +166,31 @@ const capability = JSON.parse(
     "utf8",
   ),
 );
+const expectedPermissions = new Set([
+  "allow-tliao-commands",
+  "core:event:allow-listen",
+  "core:event:allow-unlisten",
+  "core:webview:deny-internal-toggle-devtools",
+  "notification:allow-is-permission-granted",
+]);
+for (const permission of capability.permissions) {
+  if (!expectedPermissions.has(permission)) {
+    violations.push({
+      check: "tauri-capability",
+      file: "src-tauri/capabilities/main.json",
+      detail: `unexpected permission: ${permission}`,
+    });
+  }
+}
+for (const permission of expectedPermissions) {
+  if (!capability.permissions.includes(permission)) {
+    violations.push({
+      check: "tauri-capability",
+      file: "src-tauri/capabilities/main.json",
+      detail: `required permission missing: ${permission}`,
+    });
+  }
+}
 if (capability.permissions.includes("core:default")) {
   violations.push({
     check: "tauri-capability",

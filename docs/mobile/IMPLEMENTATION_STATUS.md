@@ -1,6 +1,6 @@
 # t聊手机版实施状态
 
-更新时间：2026-08-30
+更新时间：2026-08-31
 结论：公网Relay基线和Android ARM64内部测试APK已经完成并通过自动化安全/E2E门禁；
 **可进入Android真机联调，但尚不是应用商店正式版，不能宣称双端真机验收完成**。
 
@@ -295,6 +295,25 @@
   `tools/build_android_internal.sh`。APK位于本机Git忽略目录`artifacts/mobile/`，不上传
   GitHub源码仓库。
 
+### 2026-08-31 桌面壳公网Relay接线
+
+- 桌面壳升级到0.1.3，正式构建默认启用出站手机Relay并把经过严格校验的HTTPS原点
+  传给应用内Hub；不再要求用户从终端手工设置`AGENT_HUB_RELAY_ENABLED`和
+  `AGENT_HUB_RELAY_URL`。QA构建继续默认关闭公网Relay，避免测试数据进入正式服务。
+- Relay地址只允许无用户名、密码、路径、查询和片段的HTTPS原点；QA仅额外允许
+  loopback HTTP。React只能读取公开运行配置，永久凭据仍不进入WebView。
+- 修复生产Sidecar依赖锁：`PyNaCl 1.6.2`和`websockets 15.0.1`已进入runtime/build
+  哈希锁及PyInstaller收集清单。打包后的`AgentHubServer --version`实测可启动，不再出现
+  `No module named nacl`。
+- 重新生成macOS ARM64内部App/DMG。DMG SHA-256为
+  `e38ebcd0a70e3e042941aa8ed4847edf49b7448834adcbd1a3fdfeb53f747a72`；安全门禁扫描
+  7个包内文件和323个PyInstaller条目，源码、Source Map、密钥、开发路径违规为0。
+- 公网Relay的`/healthz`和`/readyz`已从外网复测通过。桌面、移动端、Relay及共享协议
+  自动化全部通过；真实Android手机安装、验证码登录、扫码、移动数据网络和真实Agent
+  回复仍需用户在设备上完成，因此当前结论仍是“可真机联调”，不是“真机闭环已验收”。
+- 当前服务器SSH公钥被服务端识别但签名认证仍失败；这不影响已运行Relay的公网健康，
+  但会阻塞后续远程部署和由运维人员签发内部一次性测试验证码，必须在正式联调前修复。
+
 ## 尚未完成（发布阻塞）
 
 1. Android原生libsodium模块已实编进入APK；iOS仍需安装完整Xcode/CocoaPods并实际
@@ -324,6 +343,9 @@
 
 当前不能做：使用正式邮件验证码完成公开注册、接收正式厂商推送、提交应用商店或宣称
 iOS/Android双端真机闭环完成。
+
+Android公网真机联调的逐步操作和准确验收边界见
+`docs/mobile/PUBLIC_ANDROID_E2E_RUNBOOK.md`。
 
 ## 验证命令
 

@@ -24,6 +24,11 @@ use tauri_plugin_notification::NotificationExt;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
+#[cfg(not(feature = "qa"))]
+const DEFAULT_MOBILE_RELAY_URL: &str = "https://tliao.103-185-249-133.sslip.io";
+#[cfg(feature = "qa")]
+const DEFAULT_MOBILE_RELAY_URL: &str = "http://127.0.0.1:18080";
+
 #[derive(Clone)]
 struct AppState {
     supervisor: Arc<Mutex<HubSupervisor>>,
@@ -46,6 +51,8 @@ impl AppState {
             paths.clone(),
             shell_version,
             settings.agent_plane_enabled,
+            settings.mobile_relay_enabled,
+            validate_mobile_relay_url(&settings.mobile_relay_url)?,
         )?;
         Ok(Self {
             runtime_status: Arc::new(Mutex::new(supervisor.status())),
@@ -64,6 +71,8 @@ impl AppState {
 struct DesktopSettings {
     launch_at_login: bool,
     agent_plane_enabled: bool,
+    mobile_relay_enabled: bool,
+    mobile_relay_url: String,
     onboarding_completed: bool,
 }
 
@@ -72,6 +81,8 @@ impl Default for DesktopSettings {
         Self {
             launch_at_login: true,
             agent_plane_enabled: false,
+            mobile_relay_enabled: !cfg!(feature = "qa"),
+            mobile_relay_url: DEFAULT_MOBILE_RELAY_URL.to_string(),
             onboarding_completed: false,
         }
     }
@@ -84,6 +95,8 @@ struct RuntimeConfig {
     hub_url: String,
     management_host: String,
     agent_plane_enabled: bool,
+    mobile_relay_enabled: bool,
+    mobile_relay_url: String,
     data_directory: String,
     log_directory: String,
     launch_at_login: bool,
@@ -147,10 +160,7 @@ fn get_runtime_status(state: State<'_, AppState>) -> Result<RuntimeStatus, Strin
 }
 
 #[tauri::command]
-fn get_runtime_config(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<RuntimeConfig, String> {
+fn get_runtime_config(app: AppHandle, state: State<'_, AppState>) -> Result<RuntimeConfig, String> {
     let status = state
         .runtime_status
         .lock()
@@ -166,6 +176,8 @@ fn get_runtime_config(
         hub_url: status.hub_url,
         management_host: "127.0.0.1".to_string(),
         agent_plane_enabled: status.agent_plane_enabled,
+        mobile_relay_enabled: settings.mobile_relay_enabled,
+        mobile_relay_url: validate_mobile_relay_url(&settings.mobile_relay_url)?,
         data_directory: runtime_paths(&app)?.data_dir.display().to_string(),
         log_directory: state.log_dir.display().to_string(),
         launch_at_login: settings.launch_at_login,
@@ -348,10 +360,7 @@ fn open_logs_directory(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn export_diagnostics(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<String, String> {
+fn export_diagnostics(app: AppHandle, state: State<'_, AppState>) -> Result<String, String> {
     fs::create_dir_all(&state.log_dir).map_err(|error| error.to_string())?;
     let status = state
         .runtime_status
@@ -415,30 +424,26 @@ fn check_update(app: AppHandle) -> UpdateStatus {
         available: false,
         current_version: app.package_info().version.to_string(),
         latest_version: None,
-        message: "当前是内部测试通道；尚未配置 Developer ID、公证凭据和签名更新源。"
-            .to_string(),
+        message: "当前是内部测试通道；尚未配置 Developer ID、公证凭据和签名更新源。".to_string(),
     }
 }
 
 #[tauri::command]
 fn install_update() -> Result<(), String> {
-    Err(
-        "正式更新通道尚未启用。为避免安装未签名包或损坏数据，本版本拒绝执行更新。"
-            .to_string(),
-    )
+    Err("正式更新通道尚未启用。为避免安装未签名包或损坏数据，本版本拒绝执行更新。".to_string())
 }
 
 #[tauri::command]
-fn notify_new_message(
-    app: AppHandle,
-    title: String,
-    body: String,
-) -> Result<(), String> {
+fn notify_new_message(app: AppHandle, title: String, body: String) -> Result<(), String> {
     let safe_title: String = title.chars().take(80).collect();
     let safe_body: String = body.chars().take(240).collect();
     app.notification()
         .builder()
-        .title(if safe_title.is_empty() { "t聊" } else { &safe_title })
+        .title(if safe_title.is_empty() {
+            "t聊"
+        } else {
+            &safe_title
+        })
         .body(safe_body)
         .show()
         .map_err(|error| format!("无法发送系统通知：{error}"))
@@ -494,9 +499,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                         .supervisor
                         .lock()
                         .map_err(|_| "Hub 状态锁已损坏".to_string())
-                        .and_then(|mut supervisor| {
-                            supervisor.set_agent_plane_enabled(enabled)
-                        });
+                        .and_then(|mut supervisor| supervisor.set_agent_plane_enabled(enabled));
                     state.operation_in_progress.store(false, Ordering::SeqCst);
                     let _ = finish_operation(&app, &state, result);
                 });
@@ -591,10 +594,7 @@ fn runtime_paths(app: &AppHandle) -> Result<RuntimePaths, String> {
     );
     #[cfg(target_os = "macos")]
     #[cfg(feature = "qa")]
-    let (support, legacy_data_dir) = (
-        home.join("Library/Application Support/t聊 QA"),
-        None,
-    );
+    let (support, legacy_data_dir) = (home.join("Library/Application Support/t聊 QA"), None);
     #[cfg(target_os = "windows")]
     let (support, legacy_data_dir) = (
         app.path()
@@ -623,6 +623,49 @@ fn runtime_paths(app: &AppHandle) -> Result<RuntimePaths, String> {
 
 fn settings_path(paths: &RuntimePaths) -> PathBuf {
     paths.config_dir.join("desktop-settings.json")
+}
+
+fn validate_mobile_relay_url(value: &str) -> Result<String, String> {
+    let parsed =
+        reqwest::Url::parse(value.trim()).map_err(|_| "手机 Relay 地址格式无效".to_string())?;
+    let local = matches!(parsed.host_str(), Some("127.0.0.1" | "localhost" | "::1"));
+    if parsed.scheme() != "https" && !(cfg!(feature = "qa") && local && parsed.scheme() == "http") {
+        return Err("手机 Relay 必须使用 HTTPS".to_string());
+    }
+    if !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || !matches!(parsed.path(), "" | "/")
+    {
+        return Err("手机 Relay 必须是无凭据、无路径的 HTTPS 服务地址".to_string());
+    }
+    Ok(value.trim().trim_end_matches('/').to_string())
+}
+
+#[cfg(test)]
+mod relay_url_tests {
+    use super::validate_mobile_relay_url;
+
+    #[test]
+    fn accepts_https_origin_and_removes_trailing_slash() {
+        assert_eq!(
+            validate_mobile_relay_url("https://relay.example.com/").unwrap(),
+            "https://relay.example.com"
+        );
+    }
+
+    #[test]
+    fn rejects_credentials_paths_queries_and_plain_http() {
+        for value in [
+            "http://relay.example.com",
+            "https://user:secret@relay.example.com",
+            "https://relay.example.com/api",
+            "https://relay.example.com?token=secret",
+        ] {
+            assert!(validate_mobile_relay_url(value).is_err(), "{value}");
+        }
+    }
 }
 
 fn load_settings(paths: &RuntimePaths) -> Result<DesktopSettings, String> {
@@ -699,21 +742,16 @@ pub fn run() {
         )
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
-            let paths = runtime_paths(app.handle())
-                .map_err(|error| std::io::Error::other(error))?;
+            let paths =
+                runtime_paths(app.handle()).map_err(|error| std::io::Error::other(error))?;
             paths
                 .ensure()
                 .map_err(|error| std::io::Error::other(error))?;
-            let settings =
-                load_settings(&paths).map_err(|error| std::io::Error::other(error))?;
+            let settings = load_settings(&paths).map_err(|error| std::io::Error::other(error))?;
             if settings.launch_at_login {
                 let _ = app.autolaunch().enable();
             }
-            let state = AppState::new(
-                paths,
-                app.package_info().version.to_string(),
-                settings,
-            )
+            let state = AppState::new(paths, app.package_info().version.to_string(), settings)
                 .map_err(|error| std::io::Error::other(error))?;
             app.manage(state.clone());
             setup_tray(app)?;

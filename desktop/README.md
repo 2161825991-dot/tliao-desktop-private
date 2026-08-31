@@ -11,6 +11,9 @@ React + Vite 静态资源直接进入 Tauri Bundle，Python Hub 不负责页面�
 - Hub 启动、健康检查、身份验证、重启限流和有限自动恢复；
 - UDS + 一次性 HMAC 握手、Keychain、数据目录独占锁；
 - 真实会话、消息、归档、Agent 管理和四类邀请接口；
+- 0.1.3 起正式构建默认启用出站手机 Relay，固定连接
+  `https://tliao.103-185-249-133.sslip.io`；QA 构建保持关闭并使用本地 Relay；
+- 设置页可创建手机配对二维码、核对六位确认码、查看和撤销已绑定手机；
 - 写操作幂等、同步操作锁、过期请求丢弃和 single-flight Event 补拉；
 - 固定 Tauri Command 白名单，无通用 Shell、文件、HTTP、进程和环境变量权限；
 - 生产包无 Source Map、原始前端源码和普通 DevTools 入口；
@@ -41,3 +44,7 @@ npm run desktop:build
 
 当前内部测试包尚未使用 Apple Developer ID 签名或公证。正式客户发布前必须
 补齐签名、公证、干净 Mac 安装验收和完整 24 小时后台稳定性门禁。
+
+0.1.3 内部包已经把 Relay 配置传给应用内 Python Hub，用户不需要在终端设置
+`AGENT_HUB_RELAY_*`。Relay 仅由 Hub 主动发起 HTTPS/WSS 出站连接，不开放家庭公网
+端口。正式品牌域名和邮件服务上线后，应替换当前仅供内部测试的 `sslip.io` 地址。

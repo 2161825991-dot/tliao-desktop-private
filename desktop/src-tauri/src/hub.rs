@@ -58,9 +58,8 @@ pub struct RuntimePaths {
 impl RuntimePaths {
     pub fn ensure(&self) -> Result<(), String> {
         if let Some(support_dir) = self.data_dir.parent() {
-            fs::create_dir_all(support_dir).map_err(|error| {
-                format!("无法创建运行目录 {}：{error}", support_dir.display())
-            })?;
+            fs::create_dir_all(support_dir)
+                .map_err(|error| format!("无法创建运行目录 {}：{error}", support_dir.display()))?;
             #[cfg(unix)]
             fs::set_permissions(support_dir, fs::Permissions::from_mode(0o700))
                 .map_err(|error| format!("无法保护运行目录 {}：{error}", support_dir.display()))?;
@@ -164,6 +163,8 @@ pub struct HubSupervisor {
     restart_times: VecDeque<Instant>,
     expected_hub_version: String,
     agent_plane_enabled: bool,
+    mobile_relay_enabled: bool,
+    mobile_relay_url: String,
 }
 
 impl HubSupervisor {
@@ -171,14 +172,16 @@ impl HubSupervisor {
         paths: RuntimePaths,
         shell_version: String,
         agent_plane_enabled: bool,
+        mobile_relay_enabled: bool,
+        mobile_relay_url: String,
     ) -> Result<Self, String> {
         paths.ensure()?;
         let manifest_path = paths.runtime_dir.join("runtime-manifest.json");
-        let manifest: RuntimeManifest = serde_json::from_slice(
-            &fs::read(&manifest_path)
-                .map_err(|error| format!("无法读取运行时清单 {}：{error}", manifest_path.display()))?,
-        )
-        .map_err(|error| format!("运行时清单格式错误：{error}"))?;
+        let manifest: RuntimeManifest =
+            serde_json::from_slice(&fs::read(&manifest_path).map_err(|error| {
+                format!("无法读取运行时清单 {}：{error}", manifest_path.display())
+            })?)
+            .map_err(|error| format!("运行时清单格式错误：{error}"))?;
         if manifest.shell_version != shell_version {
             return Err(format!(
                 "壳版本与运行时清单不一致：壳 {shell_version}，清单 {}",
@@ -203,14 +206,12 @@ impl HubSupervisor {
             paths,
             child: None,
             data_lock: None,
-            status: RuntimeStatus::new(
-                "checking",
-                "正在检查本地 Hub",
-                agent_plane_enabled,
-            ),
+            status: RuntimeStatus::new("checking", "正在检查本地 Hub", agent_plane_enabled),
             restart_times: VecDeque::new(),
             expected_hub_version: manifest.hub_version,
             agent_plane_enabled,
+            mobile_relay_enabled,
+            mobile_relay_url,
         })
     }
 
@@ -219,20 +220,13 @@ impl HubSupervisor {
     }
 
     pub fn start_or_attach(&mut self) -> Result<RuntimeStatus, String> {
-        self.status = RuntimeStatus::new(
-            "checking",
-            "正在检查本地管理端口",
-            self.agent_plane_enabled,
-        );
+        self.status =
+            RuntimeStatus::new("checking", "正在检查本地管理端口", self.agent_plane_enabled);
 
         if self.child.is_some() {
             if let Some(version) = self.check_health() {
                 let pid = self.child.as_ref().map(Child::id);
-                self.status = self.running_status(
-                    version,
-                    pid,
-                    "Hub 已由新版桌面壳认证并托管",
-                );
+                self.status = self.running_status(version, pid, "Hub 已由新版桌面壳认证并托管");
                 return Ok(self.status());
             }
         } else if check_any_health().is_some() {
@@ -298,9 +292,12 @@ impl HubSupervisor {
             .stdout(Stdio::from(stdout))
             .stderr(Stdio::from(stderr));
         if !self.paths.data_dir.join("agent_hub.db").exists() {
-            if let Some(legacy) = self.paths.legacy_data_dir.as_ref().filter(|legacy| {
-                legacy.join("agent_hub.db").is_file()
-            }) {
+            if let Some(legacy) = self
+                .paths
+                .legacy_data_dir
+                .as_ref()
+                .filter(|legacy| legacy.join("agent_hub.db").is_file())
+            {
                 command.arg("--migrate-from").arg(legacy);
             }
         }
@@ -308,6 +305,15 @@ impl HubSupervisor {
             command.env("AGENT_HUB_ALLOW_LAN", "1");
         } else {
             command.env_remove("AGENT_HUB_ALLOW_LAN");
+        }
+        if self.mobile_relay_enabled {
+            command
+                .env("AGENT_HUB_RELAY_ENABLED", "1")
+                .env("AGENT_HUB_RELAY_URL", &self.mobile_relay_url);
+        } else {
+            command
+                .env_remove("AGENT_HUB_RELAY_ENABLED")
+                .env_remove("AGENT_HUB_RELAY_URL");
         }
         #[cfg(unix)]
         unsafe {
@@ -359,8 +365,7 @@ impl HubSupervisor {
         let deadline = Instant::now() + Duration::from_secs(15);
         while Instant::now() < deadline {
             if let Some(version) = self.check_health() {
-                self.status =
-                    self.running_status(version, Some(pid), "Hub 已认证并在后台运行");
+                self.status = self.running_status(version, Some(pid), "Hub 已认证并在后台运行");
                 return Ok(self.status());
             }
             if let Some(child) = self.child.as_mut() {
@@ -379,15 +384,10 @@ impl HubSupervisor {
 
     pub fn restart(&mut self) -> Result<RuntimeStatus, String> {
         if self.child.is_none() && check_any_health().is_some() {
-            return self.fail(
-                "端口上的服务不属于当前 t聊 实例，不能由本壳终止".to_string(),
-            );
+            return self.fail("端口上的服务不属于当前 t聊 实例，不能由本壳终止".to_string());
         }
-        self.status = RuntimeStatus::new(
-            "restarting",
-            "正在安全重启 Hub",
-            self.agent_plane_enabled,
-        );
+        self.status =
+            RuntimeStatus::new("restarting", "正在安全重启 Hub", self.agent_plane_enabled);
         self.stop_owned();
         self.record_restart()?;
         self.start_or_attach()
@@ -397,11 +397,7 @@ impl HubSupervisor {
         if self.child.is_none() || self.check_health().is_none() {
             return Err("Hub 尚未完成身份验证，不能签发管理会话".to_string());
         }
-        let admin_token = keychain_secret(
-            &self.paths.runtime_dir,
-            KEYCHAIN_ADMIN_SERVICE,
-            32,
-        )?;
+        let admin_token = keychain_secret(&self.paths.runtime_dir, KEYCHAIN_ADMIN_SERVICE, 32)?;
         let response = Client::builder()
             .timeout(Duration::from_secs(3))
             .build()
@@ -420,10 +416,7 @@ impl HubSupervisor {
             .map_err(|error| format!("管理会话响应无效：{error}"))
     }
 
-    pub fn set_agent_plane_enabled(
-        &mut self,
-        enabled: bool,
-    ) -> Result<RuntimeStatus, String> {
+    pub fn set_agent_plane_enabled(&mut self, enabled: bool) -> Result<RuntimeStatus, String> {
         if self.agent_plane_enabled == enabled {
             return Ok(self.status());
         }
@@ -473,8 +466,7 @@ impl HubSupervisor {
                 }
                 Ok(None) => {
                     if let Some(version) = self.check_health() {
-                        self.status =
-                            self.running_status(version, Some(pid), "Hub 正在后台运行");
+                        self.status = self.running_status(version, Some(pid), "Hub 正在后台运行");
                     } else {
                         self.status.phase = "degraded".into();
                         self.status.detail = "Hub 进程仍在，健康检查暂时失败".into();
@@ -521,9 +513,7 @@ impl HubSupervisor {
     }
 
     fn check_health(&self) -> Option<String> {
-        check_health().and_then(|version| {
-            (version == self.expected_hub_version).then_some(version)
-        })
+        check_health().and_then(|version| (version == self.expected_hub_version).then_some(version))
     }
 
     fn acquire_data_lock(&mut self) -> Result<(), String> {
@@ -753,8 +743,8 @@ fn verify_identity(
     let proof: IdentityProof =
         serde_json::from_slice(&raw).map_err(|_| "Hub 身份证明格式无效".to_string())?;
     #[cfg(unix)]
-    let pid_is_owned = proof.pid > 1
-        && unsafe { libc::getpgid(proof.pid as i32) } == expected_pid as i32;
+    let pid_is_owned =
+        proof.pid > 1 && unsafe { libc::getpgid(proof.pid as i32) } == expected_pid as i32;
     #[cfg(not(unix))]
     let pid_is_owned = proof.pid == expected_pid;
     if !pid_is_owned
@@ -773,8 +763,7 @@ fn verify_identity(
         )
         .as_bytes(),
     );
-    let supplied =
-        hex_decode(&proof.proof).ok_or_else(|| "Hub HMAC 证明编码无效".to_string())?;
+    let supplied = hex_decode(&proof.proof).ok_or_else(|| "Hub HMAC 证明编码无效".to_string())?;
     mac.verify_slice(&supplied)
         .map_err(|_| "Hub HMAC 身份验证失败".to_string())
 }
@@ -889,6 +878,8 @@ mod tests {
             restart_times: VecDeque::new(),
             expected_hub_version: "2.0.0".to_string(),
             agent_plane_enabled: false,
+            mobile_relay_enabled: false,
+            mobile_relay_url: "https://relay.example.com".to_string(),
         }
     }
 
@@ -971,15 +962,7 @@ mod tests {
             stream.write_all(b"\n").unwrap();
         });
 
-        verify_identity(
-            listener,
-            process_group,
-            version,
-            port,
-            nonce,
-            secret,
-        )
-        .unwrap();
+        verify_identity(listener, process_group, version, port, nonce, secret).unwrap();
         writer.join().unwrap();
         let _ = fs::remove_dir_all(directory);
     }

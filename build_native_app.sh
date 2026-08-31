@@ -89,8 +89,10 @@ fi
   --add-data "$ROOT/public:public" \
   --add-data "$ROOT/github-release:github-release" \
   --collect-submodules fastapi \
+  --collect-submodules nacl \
   --collect-submodules starlette \
   --collect-submodules uvicorn \
+  --collect-submodules websockets \
   "$OBF_SERVER"
 
 clang "$ROOT/AgentHubNative.m" \

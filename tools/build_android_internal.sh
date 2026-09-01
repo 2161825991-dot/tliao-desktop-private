@@ -40,7 +40,6 @@ done
 export ANDROID_HOME
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export GRADLE_USER_HOME
-export NODE_ENV=production
 export EXPO_NO_TELEMETRY=1
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 
@@ -50,8 +49,9 @@ cd "$MOBILE_DIR"
 # deterministic and explicitly include the locked development dependencies.
 npm ci --include=dev
 npm run typecheck
-npm test -- --run
+NODE_ENV=test npm test -- --run
 npx expo install --check
+export NODE_ENV=production
 npx expo prebuild --platform android --no-install
 
 cd android

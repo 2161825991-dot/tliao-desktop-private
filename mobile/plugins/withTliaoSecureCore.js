@@ -297,7 +297,7 @@ ${marker}
     native <methods>;
 }
 # JNA exposes an optional desktop-only window helper. Android has no java.awt.
--dontwarn java.awt.Component
+-dontwarn java.awt.**
 `;
       if (!contents.includes(marker)) {
         contents += rules;

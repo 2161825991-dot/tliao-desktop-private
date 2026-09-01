@@ -68,13 +68,14 @@ cd android
 
 SOURCE_APK="$MOBILE_DIR/android/app/build/outputs/apk/release/app-release.apk"
 MAPPING_FILE="$MOBILE_DIR/android/app/build/outputs/mapping/release/mapping.txt"
+SEEDS_FILE="$MOBILE_DIR/android/app/build/outputs/mapping/release/seeds.txt"
 AAPT="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/aapt"
 APKSIGNER="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner"
 
 "$APKSIGNER" verify --verbose "$SOURCE_APK"
 
-if [[ ! -f "$MAPPING_FILE" ]]; then
-  echo "Missing R8 mapping file" >&2
+if [[ ! -f "$MAPPING_FILE" || ! -f "$SEEDS_FILE" ]]; then
+  echo "Missing R8 mapping or seeds file" >&2
   exit 1
 fi
 
@@ -85,6 +86,11 @@ pointer_peer_target="$({
     in_pointer && /long peer -> / { print $NF; exit }
   ' "$MAPPING_FILE"
 } || true)"
+if [[ -z "$pointer_peer_target" ]] &&
+  grep -Fqx "com.sun.jna.Pointer: long peer" "$SEEDS_FILE"; then
+  # R8 omits unchanged kept fields from mapping.txt and records them as seeds.
+  pointer_peer_target="peer"
+fi
 if [[ "$pointer_peer_target" != "peer" ]]; then
   echo "R8 renamed JNA Pointer.peer to ${pointer_peer_target:-unknown}; the APK would crash on its first libsodium call" >&2
   exit 1

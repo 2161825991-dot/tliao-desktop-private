@@ -116,6 +116,41 @@ class DevelopmentEmailProvider:
         logger.info("development verification code issued recipient_hash=%s", email_hash)
 
 
+class OperatorEmailProvider:
+    """Hold a one-time code for retrieval from the private server console.
+
+    This internal-test provider never returns the code from HTTP and never
+    writes it to logs. The short-lived plaintext copy exists only in Redis
+    until an operator retrieves it once; the verification store keeps the
+    separate HMAC used by the public API.
+    """
+
+    def __init__(self, redis, ttl):
+        self.redis = redis
+        self.ttl = ttl
+
+    @staticmethod
+    def key(email):
+        digest = hashlib.sha256(email.encode("utf-8")).hexdigest()
+        return "operator-email-code:" + digest
+
+    def deliver(self, email, code):
+        self.redis.setex(self.key(email), self.ttl, code)
+        email_hash = hashlib.sha256(email.encode("utf-8")).hexdigest()[:12]
+        logger.info(
+            "operator verification code staged recipient_hash=%s",
+            email_hash,
+        )
+
+    def take(self, email):
+        key = self.key(email)
+        pipeline = self.redis.pipeline(transaction=True)
+        pipeline.get(key)
+        pipeline.delete(key)
+        code, _deleted = pipeline.execute()
+        return code
+
+
 class UnavailableEmailProvider:
     def deliver(self, _email, _code):
         raise RelayError(

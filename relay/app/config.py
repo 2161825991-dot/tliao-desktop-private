@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     access_ttl_seconds: int = 900
     refresh_ttl_seconds: int = 30 * 24 * 60 * 60
     email_code_ttl_seconds: int = 600
+    operator_email_mode: bool = False
     envelope_ttl_seconds: int = 7 * 24 * 60 * 60
     dev_expose_email_code: bool = False
     cors_origins: str = ""
@@ -59,6 +60,8 @@ class Settings(BaseSettings):
             self.code_pepper = secrets.token_urlsafe(48)
         if not self.push_secret:
             self.push_secret = secrets.token_urlsafe(48)
+        if self.operator_email_mode and not self.redis_url:
+            raise ValueError("operator email mode requires Redis")
         return self
 
     @property

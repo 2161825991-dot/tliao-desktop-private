@@ -32,6 +32,19 @@ flag is rejected outside development.
 - Run the cleanup worker periodically:
   `python -m app.cleanup`.
 
+For a controlled internal test before SES/SMTP is connected, set
+`TLIAO_OPERATOR_EMAIL_MODE=true`. The public request still never returns or
+logs a code. After the phone requests one, retrieve it once from the private
+server console:
+
+```bash
+docker compose --env-file .env exec -T api \
+  python -m app.operator_codes owner@tliao.internal
+```
+
+Keep this mode disabled for customer production after a real mail provider is
+connected.
+
 `docker compose up --build` is a local production-shape example, not a
 production deployment manifest.
 

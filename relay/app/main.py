@@ -19,6 +19,7 @@ from . import models
 from .code_store import (
     DevelopmentEmailProvider,
     MemoryVerificationCodeStore,
+    OperatorEmailProvider,
     RedisVerificationCodeStore,
     UnavailableEmailProvider,
 )
@@ -72,11 +73,15 @@ code_store = (
     if settings.redis_url
     else MemoryVerificationCodeStore(settings.code_pepper)
 )
-email_provider = (
-    DevelopmentEmailProvider()
-    if settings.env in {"development", "test"}
-    else UnavailableEmailProvider()
-)
+if settings.operator_email_mode:
+    email_provider = OperatorEmailProvider(
+        code_store.redis,
+        settings.email_code_ttl_seconds,
+    )
+elif settings.env in {"development", "test"}:
+    email_provider = DevelopmentEmailProvider()
+else:
+    email_provider = UnavailableEmailProvider()
 
 
 @asynccontextmanager

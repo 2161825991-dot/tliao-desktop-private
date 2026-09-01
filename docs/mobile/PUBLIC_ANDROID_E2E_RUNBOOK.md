@@ -29,16 +29,18 @@ DMG SHA-256：cd073a666a6981901ce5511d361a2ae27edbf2268a5d81706ea82c33d712b569
 ## 3. 内部验证码
 
 正式生产环境没有“显示验证码”或固定万能验证码。正式发信Provider接入前，内部测试
-只能由有权限的服务器运维人员在Relay API容器内签发一次性验证码：
+使用受控运维验证码模式。手机先点击“获取验证码”，再由有权限的服务器运维人员从
+Relay API容器内读取一次：
 
 ```bash
 cd /srv/tliao/apps/tliao/relay
-docker compose --env-file .env exec -T api python -c \
-  'from app.main import code_store; print(code_store.issue("owner@tliao.internal", 600))'
+docker compose --env-file .env exec -T api \
+  python -m app.operator_codes owner@tliao.internal
 ```
 
-验证码10分钟有效且消费一次后立即失效。不得截图、写入仓库、聊天记录、脚本、环境变量
-或服务器日志。该命令只用于内部真机联调，不能替代SES/SMTP生产邮件服务。
+验证码10分钟有效，控制台只能读取一次，验证成功后立即失效。不得截图、写入仓库、
+聊天记录、脚本、环境变量或服务器日志。该命令只用于内部真机联调，不能替代
+SES/SMTP生产邮件服务。
 
 ## 4. 手机登录与配对
 

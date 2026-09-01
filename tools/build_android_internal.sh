@@ -45,7 +45,10 @@ export EXPO_NO_TELEMETRY=1
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 
 cd "$MOBILE_DIR"
-npm ci
+# NODE_ENV=production is required for the final Metro bundle, but modern npm
+# otherwise omits the typecheck/test toolchain. Keep the clean install
+# deterministic and explicitly include the locked development dependencies.
+npm ci --include=dev
 npm run typecheck
 npm test -- --run
 npx expo install --check

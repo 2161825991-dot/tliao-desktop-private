@@ -1,6 +1,6 @@
 # t聊 Android 内部测试包构建与交付
 
-本文记录 `t聊 0.1.1` Android ARM64 内部测试包的可复现构建方式。该包用于真机联调，
+本文记录 `t聊 0.1.2` Android ARM64 内部测试包的可复现构建方式。该包用于真机联调，
 不是应用商店正式发行包。
 
 ## 1. 已验证环境
@@ -67,14 +67,14 @@ export PATH=/srv/tliao/build/toolchains/node-current/bin:$PATH
 ## 4. 当前内部包
 
 ```text
-文件：tliao-android-0.1.1-internal-arm64.apk
+文件：tliao-android-0.1.2-internal-arm64.apk
 包名：com.tliao.mobile
-版本：0.1.1 (versionCode 2)
+版本：0.1.2 (versionCode 3)
 最低系统：Android 7.0 / API 24
 目标SDK：36
 ABI：arm64-v8a
 签名：Android Debug证书，仅限内部测试
-SHA-256：ffad6f35af0d622380ddcd99de6c896c2c42ef13434c18b5220c70ec59ac14d3
+SHA-256：63fe4f7077aea77ad24aadeb04aaae98dd5a16a39374ad23e11e57ae5d2691d0
 ```
 
 当前测试包使用生成的Debug证书，便于直接安装。后续版本若更换签名，Android不会允许
@@ -86,7 +86,7 @@ SHA-256：ffad6f35af0d622380ddcd99de6c896c2c42ef13434c18b5220c70ec59ac14d3
 
 ```bash
 adb devices
-adb install -r artifacts/mobile/0.1.1-internal/tliao-android-0.1.1-internal-arm64.apk
+adb install -r artifacts/mobile/0.1.2-internal/tliao-android-0.1.2-internal-arm64.apk
 ```
 
 安装前先核对SHA-256文件。安装后至少验证：
@@ -112,4 +112,11 @@ KeyStore/生物识别用于保护设备密钥。APK只含Hermes字节码，不�
 JNA的`Pointer.peer`字段改名，而JNA原生代码必须按原名读取该字段。0.1.1对JNA、
 LazySodium及native方法增加保留规则，并让构建脚本同时检查R8 mapping和seeds；字段
 未被保留时构建会失败。该修复已通过Release编译、v2签名、ABI、原生库、权限、源码和
-敏感信息扫描，最终仍需在Android真机覆盖安装后验证设备身份创建。
+敏感信息扫描；真实Android手机已验证设备身份创建成功，并进入“尚未连接电脑”页面。
+
+## 8. 0.1.2应用图标与连接基线
+
+0.1.2加入正式启动图标和Android Adaptive Icon，复用桌面端已确定的t聊品牌图形；
+Expo Prebuild生成的`mipmap`与`ic_launcher`资源已实际检查。公网Relay的健康、就绪、
+隐私政策和用户协议端点均返回HTTP 200；桌面Hub本机健康检查通过，并能向公网Relay
+创建真实5分钟配对二维码。扫码、六位码确认和真实Agent回复仍需在手机上完成最终验收。

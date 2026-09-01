@@ -5013,6 +5013,40 @@ class HubHandler(BaseHTTPRequestHandler):
 
     def handle_mobile_relay_status(self):
         with db() as conn:
+            current_time = dt.datetime.now(dt.timezone.utc)
+            pending_pairings = conn.execute(
+                """
+                SELECT pairing_id, expires_at
+                FROM relay_pairings
+                WHERE status IN ('pending','claimed')
+                """
+            ).fetchall()
+            expired_pairing_ids = []
+            for pending_pairing in pending_pairings:
+                try:
+                    expires_at = dt.datetime.fromisoformat(
+                        str(pending_pairing["expires_at"]).replace("Z", "+00:00")
+                    )
+                    if expires_at.tzinfo is None:
+                        expires_at = expires_at.replace(tzinfo=dt.timezone.utc)
+                    if expires_at <= current_time:
+                        expired_pairing_ids.append(str(pending_pairing["pairing_id"]))
+                except (TypeError, ValueError):
+                    expired_pairing_ids.append(str(pending_pairing["pairing_id"]))
+            if expired_pairing_ids:
+                expired_at = now_iso()
+                conn.executemany(
+                    """
+                    UPDATE relay_pairings
+                    SET status='expired', updated_at=?, last_error=?
+                    WHERE pairing_id=? AND status IN ('pending','claimed')
+                    """,
+                    [
+                        (expired_at, "配对二维码已过期，请重新生成", pairing_id)
+                        for pairing_id in expired_pairing_ids
+                    ],
+                )
+                conn.commit()
             identity = row_to_dict(
                 conn.execute(
                     """

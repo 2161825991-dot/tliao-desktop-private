@@ -1043,10 +1043,20 @@ function SettingsView({
   useEffect(() => {
     const pairing = relay?.pairing;
     if (!pairing || pairing.status === "confirmed") return;
+    const expiresAt = Date.parse(pairing.expires_at);
+    if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
+      void refreshRelay().catch(() => undefined);
+      return;
+    }
     const timer = window.setInterval(() => {
+      if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
+        window.clearInterval(timer);
+        void refreshRelay().catch(() => undefined);
+        return;
+      }
       void refreshMobileRelayPairing(pairing.pairing_id)
         .then(refreshRelay)
-        .catch(() => undefined);
+        .catch(() => refreshRelay().catch(() => undefined));
     }, 2_000);
     return () => window.clearInterval(timer);
   }, [refreshRelay, relay?.pairing]);

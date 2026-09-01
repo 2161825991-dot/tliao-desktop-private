@@ -533,6 +533,50 @@ class RelayAdapterTest(unittest.TestCase):
                 3,
             )
 
+    def test_desktop_status_expires_stale_pairing_and_stops_returning_qr(self):
+        pairing_id = "expired-pairing-test"
+        with self.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO relay_pairings(
+                  pairing_id, workspace_id, status, qr_json, expires_at,
+                  created_at, updated_at
+                ) VALUES(?,?, 'pending', ?,?,?,?)
+                """,
+                (
+                    pairing_id,
+                    "workspace-expired",
+                    json.dumps({"pairing_id": pairing_id}),
+                    timestamp(-60),
+                    timestamp(-360),
+                    timestamp(-360),
+                ),
+            )
+            conn.commit()
+
+        class FakeHandler:
+            response = None
+
+            def send_json(self, payload, status=200, **_kwargs):
+                self.response = (status, payload)
+                return payload
+
+        handler = FakeHandler()
+        handler.handle_mobile_relay_status = server.HubHandler.handle_mobile_relay_status.__get__(
+            handler, FakeHandler
+        )
+        handler.handle_mobile_relay_status()
+
+        self.assertEqual(handler.response[0], 200)
+        self.assertIsNone(handler.response[1]["pairing"])
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT status, last_error FROM relay_pairings WHERE pairing_id=?",
+                (pairing_id,),
+            ).fetchone()
+        self.assertEqual(row["status"], "expired")
+        self.assertIn("已过期", row["last_error"])
+
     def test_keychain_master_secret_derives_stable_domain_separated_identity(self):
         first = agenthub_relay.derive_relay_identity("m" * 64)
         second = agenthub_relay.derive_relay_identity("m" * 64)

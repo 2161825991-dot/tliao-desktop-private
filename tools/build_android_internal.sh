@@ -6,8 +6,9 @@ MOBILE_DIR="$ROOT_DIR/mobile"
 ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/srv/tliao/build/android-sdk}}"
 GRADLE_USER_HOME="${GRADLE_USER_HOME:-/srv/tliao/build/gradle-home}"
 BUILD_TOOLS_VERSION="${TLIAO_ANDROID_BUILD_TOOLS_VERSION:-36.0.0}"
-OUTPUT_DIR="${TLIAO_ANDROID_OUTPUT_DIR:-$ROOT_DIR/artifacts/mobile/0.1.0-internal}"
-APK_NAME="${TLIAO_ANDROID_APK_NAME:-tliao-android-0.1.0-internal-arm64.apk}"
+APP_VERSION="${TLIAO_ANDROID_APP_VERSION:-$(node -p "require('$MOBILE_DIR/app.json').expo.version")}"
+OUTPUT_DIR="${TLIAO_ANDROID_OUTPUT_DIR:-$ROOT_DIR/artifacts/mobile/$APP_VERSION-internal}"
+APK_NAME="${TLIAO_ANDROID_APK_NAME:-tliao-android-$APP_VERSION-internal-arm64.apk}"
 
 : "${EXPO_PUBLIC_RELAY_URL:?EXPO_PUBLIC_RELAY_URL is required}"
 : "${EXPO_PUBLIC_PRIVACY_URL:?EXPO_PUBLIC_PRIVACY_URL is required}"
@@ -63,10 +64,28 @@ cd android
   -Pandroid.enableShrinkResourcesInReleaseBuilds=true
 
 SOURCE_APK="$MOBILE_DIR/android/app/build/outputs/apk/release/app-release.apk"
+MAPPING_FILE="$MOBILE_DIR/android/app/build/outputs/mapping/release/mapping.txt"
 AAPT="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/aapt"
 APKSIGNER="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner"
 
 "$APKSIGNER" verify --verbose "$SOURCE_APK"
+
+if [[ ! -f "$MAPPING_FILE" ]]; then
+  echo "Missing R8 mapping file" >&2
+  exit 1
+fi
+
+pointer_peer_target="$({
+  awk '
+    /^com\.sun\.jna\.Pointer -> / { in_pointer = 1; next }
+    in_pointer && /^[^[:space:]]/ { exit }
+    in_pointer && /long peer -> / { print $NF; exit }
+  ' "$MAPPING_FILE"
+} || true)"
+if [[ "$pointer_peer_target" != "peer" ]]; then
+  echo "R8 renamed JNA Pointer.peer to ${pointer_peer_target:-unknown}; the APK would crash on its first libsodium call" >&2
+  exit 1
+fi
 
 if "$AAPT" dump permissions "$SOURCE_APK" |
   grep -Eq 'RECORD_AUDIO|SYSTEM_ALERT_WINDOW|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE'; then

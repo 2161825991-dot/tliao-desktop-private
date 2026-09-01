@@ -283,14 +283,33 @@ subprojects { subproject ->
         "proguard-rules.pro",
       );
       const marker = "# tliao-jna-android-r8";
-      let contents = await fs.promises.readFile(proguardPath, "utf8");
-      if (!contents.includes(marker)) {
-        contents += `
+      const originalContents = await fs.promises.readFile(proguardPath, "utf8");
+      let contents = originalContents;
+      const rules = `
 
 ${marker}
+# JNA's native dispatcher resolves Pointer.peer and other members by their
+# original Java names. Renaming them makes the release APK compile and sign,
+# but the first native call fails with UnsatisfiedLinkError on a real device.
+-keep class com.sun.jna.** { *; }
+-keep class com.goterl.lazysodium.** { *; }
+-keepclasseswithmembernames class * {
+    native <methods>;
+}
 # JNA exposes an optional desktop-only window helper. Android has no java.awt.
 -dontwarn java.awt.Component
 `;
+      if (!contents.includes(marker)) {
+        contents += rules;
+      } else if (!contents.includes("-keep class com.sun.jna.** { *; }")) {
+        const markerIndex = contents.indexOf(marker);
+        const blockEnd = contents.indexOf("\n\n", markerIndex);
+        contents =
+          contents.slice(0, markerIndex) +
+          rules.trimStart() +
+          (blockEnd === -1 ? "\n" : contents.slice(blockEnd));
+      }
+      if (contents !== originalContents) {
         await fs.promises.writeFile(proguardPath, contents, "utf8");
       }
       return modConfig;

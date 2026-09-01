@@ -54,6 +54,9 @@ for permission in \
   fi
 done
 grep -Fq "tliao-jna-android-r8" android/app/proguard-rules.pro
+grep -Fq -- "-keep class com.sun.jna.** { *; }" android/app/proguard-rules.pro
+grep -Fq -- "-keep class com.goterl.lazysodium.** { *; }" android/app/proguard-rules.pro
+grep -Fq -- "-keepclasseswithmembernames class *" android/app/proguard-rules.pro
 grep -Fq -- "-dontwarn java.awt.Component" android/app/proguard-rules.pro
 
 EXPO_NO_TELEMETRY=1 npx expo prebuild --platform ios --no-install >/dev/null

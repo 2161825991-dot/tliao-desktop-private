@@ -96,20 +96,20 @@ if [[ "$pointer_peer_target" != "peer" ]]; then
   exit 1
 fi
 
-if "$AAPT" dump permissions "$SOURCE_APK" |
-  grep -Eq 'RECORD_AUDIO|SYSTEM_ALERT_WINDOW|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE'; then
+apk_permissions="$("$AAPT" dump permissions "$SOURCE_APK")"
+if grep -Eq 'RECORD_AUDIO|SYSTEM_ALERT_WINDOW|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE' <<<"$apk_permissions"; then
   echo "Forbidden Android permission reached the APK" >&2
   exit 1
 fi
 
-if unzip -Z1 "$SOURCE_APK" |
-  grep -Eiq '\.(ts|tsx|jsx|py|map|env|sqlite|db-wal|pem|key)$'; then
+apk_entries="$(unzip -Z1 "$SOURCE_APK")"
+if grep -Eiq '\.(ts|tsx|jsx|py|map|env|sqlite|db-wal|pem|key)$' <<<"$apk_entries"; then
   echo "Raw source, source map, database, or secret-like file reached the APK" >&2
   exit 1
 fi
 
 mapfile -t apk_abis < <(
-  unzip -Z1 "$SOURCE_APK" |
+  printf '%s\n' "$apk_entries" |
     awk -F/ '/^lib\// {print $2}' |
     sort -u
 )
@@ -119,8 +119,7 @@ if [[ "${#apk_abis[@]}" -ne 1 || "${apk_abis[0]}" != "arm64-v8a" ]]; then
 fi
 
 for required_library in libsodium.so libsqlcipher.so libjnidispatch.so; do
-  if ! unzip -Z1 "$SOURCE_APK" |
-    grep -Fqx "lib/arm64-v8a/$required_library"; then
+  if ! grep -Fqx "lib/arm64-v8a/$required_library" <<<"$apk_entries"; then
     echo "Missing required native library: $required_library" >&2
     exit 1
   fi

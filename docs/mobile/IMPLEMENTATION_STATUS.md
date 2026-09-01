@@ -314,9 +314,25 @@
 - 当前服务器SSH公钥被服务端识别但签名认证仍失败；这不影响已运行Relay的公网健康，
   但会阻塞后续远程部署和由运维人员签发内部一次性测试验证码，必须在正式联调前修复。
 
+### 2026-09-02 Android 0.1.1真机启动修复
+
+- 0.1.0在真实Android设备登录后调用`TliaoSecureCore.ensureDeviceIdentity()`时出现
+  `UnsatisfiedLinkError: Can't obtain peer field ID for class com.sun.jna.Pointer`。
+- Release构建的R8 mapping证实`com.sun.jna.Pointer.peer`被改名。JNA原生Dispatcher
+  依赖该字段的固定名称，因此这是已定位的客户端原生链接问题，不是Relay、登录或密钥
+  数据损坏。
+- 0.1.1为JNA、LazySodium和native方法加入保留规则；构建脚本新增mapping/seeds双重
+  门禁，`Pointer.peer`未保留时拒绝交付，并修正测试依赖、测试环境与APK扫描管道。
+- 0.1.1已完成全量Release编译，包名`com.tliao.mobile`、`versionCode 2`、仅
+  `arm64-v8a`；Android v2签名、三个必需原生库、禁止权限和源码/敏感文件扫描均通过。
+  SHA-256为
+  `ffad6f35af0d622380ddcd99de6c896c2c42ef13434c18b5220c70ec59ac14d3`。
+- 移动端8个测试文件共30项测试通过。当前准确结论是“修复包已通过构建门禁，等待真机
+  覆盖安装验证”；在真机完成身份创建、配对和真实Agent回包前不得标记闭环验收通过。
+
 ## 尚未完成（发布阻塞）
 
-1. Android原生libsodium模块已实编进入APK；iOS仍需安装完整Xcode/CocoaPods并实际
+1. Android原生libsodium模块已实编进入0.1.1 APK；iOS仍需安装完整Xcode/CocoaPods并实际
    编译Swift，随后让Android与iOS真机跑同一固定测试向量。
 2. Android SQLCipher已实编进入APK；仍需Android真机数据库头/错密钥/进程重启验收，
    iOS实编，以及配对密钥轮换验收。

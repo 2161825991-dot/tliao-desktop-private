@@ -1,6 +1,6 @@
 # t聊 Android 内部测试包构建与交付
 
-本文记录 `t聊 0.1.0` Android ARM64 内部测试包的可复现构建方式。该包用于真机联调，
+本文记录 `t聊 0.1.1` Android ARM64 内部测试包的可复现构建方式。该包用于真机联调，
 不是应用商店正式发行包。
 
 ## 1. 已验证环境
@@ -56,9 +56,10 @@ export PATH=/srv/tliao/build/toolchains/node-current/bin:$PATH
 3. 真实编译Kotlin、CMake、libsodium和SQLCipher；
 4. 用Hermes生成字节码，启用R8混淆和资源收缩；
 5. 固定只构建`arm64-v8a`；
-6. 验证APK签名、ABI、原生加密库及禁止权限；
-7. 拒绝包含原始TS/TSX/Python、Source Map、数据库或密钥文件的包；
-8. 输出APK及SHA-256文件到被Git忽略的`artifacts/mobile/`。
+6. 验证R8没有改名JNA原生字段`com.sun.jna.Pointer.peer`；
+7. 验证APK签名、ABI、原生加密库及禁止权限；
+8. 拒绝包含原始TS/TSX/Python、Source Map、数据库或密钥文件的包；
+9. 输出APK及SHA-256文件到被Git忽略的`artifacts/mobile/`。
 
 4核8GB机器必须保留脚本中的单Worker和2GB JVM限制。实际测试中，未限制并发的R8会
 占满内存并拖慢SSH；限制后完整增量构建约3分钟，全量预构建约8分钟。
@@ -66,13 +67,14 @@ export PATH=/srv/tliao/build/toolchains/node-current/bin:$PATH
 ## 4. 当前内部包
 
 ```text
-文件：tliao-android-0.1.0-internal-arm64.apk
+文件：tliao-android-0.1.1-internal-arm64.apk
 包名：com.tliao.mobile
-版本：0.1.0 (versionCode 1)
+版本：0.1.1 (versionCode 2)
 最低系统：Android 7.0 / API 24
 目标SDK：36
 ABI：arm64-v8a
 签名：Android Debug证书，仅限内部测试
+SHA-256：ffad6f35af0d622380ddcd99de6c896c2c42ef13434c18b5220c70ec59ac14d3
 ```
 
 当前测试包使用生成的Debug证书，便于直接安装。后续版本若更换签名，Android不会允许
@@ -84,7 +86,7 @@ ABI：arm64-v8a
 
 ```bash
 adb devices
-adb install -r artifacts/mobile/0.1.0-internal/tliao-android-0.1.0-internal-arm64.apk
+adb install -r artifacts/mobile/0.1.1-internal/tliao-android-0.1.1-internal-arm64.apk
 ```
 
 安装前先核对SHA-256文件。安装后至少验证：
@@ -103,3 +105,11 @@ KeyStore/生物识别用于保护设备密钥。APK只含Hermes字节码，不�
 
 本地二进制仍可被专业人员逆向，不能承诺“绝对无法逆向”。当前门禁的准确承诺是：普通
 用户无法从安装包直接取得原始TS/Kotlin工程、Source Map、生产秘密或桌面管理员凭据。
+
+## 7. 0.1.1启动修复
+
+0.1.0真机首次创建设备身份时曾出现`java.lang.UnsatisfiedLinkError`。构建证据确认R8把
+JNA的`Pointer.peer`字段改名，而JNA原生代码必须按原名读取该字段。0.1.1对JNA、
+LazySodium及native方法增加保留规则，并让构建脚本同时检查R8 mapping和seeds；字段
+未被保留时构建会失败。该修复已通过Release编译、v2签名、ABI、原生库、权限、源码和
+敏感信息扫描，最终仍需在Android真机覆盖安装后验证设备身份创建。

@@ -55,6 +55,11 @@ interface TliaoSecureCoreNative {
   getPublicIdentity(): Promise<PublicDeviceIdentity | null>;
   signRequest(input: RequestSignatureInput): Promise<string>;
   signWebSocketChallenge(challenge: string, deviceId: string): Promise<string>;
+  verifyDetachedSignature(
+    message: string,
+    signature: string,
+    publicKey: string,
+  ): Promise<boolean>;
   derivePairingKey(input: PairingKeyInput): Promise<{ keyId: string }>;
   sealEnvelope(input: SealEnvelopeInput): Promise<RelayEnvelope>;
   openEnvelope(envelope: RelayEnvelope): Promise<OpenEnvelopeResult>;
@@ -92,6 +97,11 @@ export const secureCore = {
     requiredModule().signRequest(input),
   signWebSocketChallenge: (challenge: string, deviceId: string) =>
     requiredModule().signWebSocketChallenge(challenge, deviceId),
+  verifyDetachedSignature: (
+    message: string,
+    signature: string,
+    publicKey: string,
+  ) => requiredModule().verifyDetachedSignature(message, signature, publicKey),
   derivePairingKey: (input: PairingKeyInput) =>
     requiredModule().derivePairingKey(input),
   sealEnvelope: (input: SealEnvelopeInput) =>

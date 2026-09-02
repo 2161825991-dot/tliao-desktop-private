@@ -101,6 +101,10 @@ if grep -Eq 'RECORD_AUDIO|SYSTEM_ALERT_WINDOW|READ_EXTERNAL_STORAGE|WRITE_EXTERN
   echo "Forbidden Android permission reached the APK" >&2
   exit 1
 fi
+if ! grep -Fq "android.permission.REQUEST_INSTALL_PACKAGES" <<<"$apk_permissions"; then
+  echo "APK is missing the explicit in-app update permission" >&2
+  exit 1
+fi
 
 apk_entries="$(unzip -Z1 "$SOURCE_APK")"
 if grep -Eiq '\.(ts|tsx|jsx|py|map|env|sqlite|db-wal|pem|key)$' <<<"$apk_entries"; then

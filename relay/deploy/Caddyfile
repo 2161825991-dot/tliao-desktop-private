@@ -18,6 +18,13 @@
 		max_size 3MB
 	}
 
+	handle /releases/android/* {
+		root * /srv
+		file_server
+		header Cache-Control "no-store"
+		header Content-Disposition "attachment"
+	}
+
 	handle /privacy* {
 		root * /srv
 		rewrite * /privacy.html

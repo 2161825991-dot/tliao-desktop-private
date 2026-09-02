@@ -1,6 +1,6 @@
 # t聊 Android 内部测试包构建与交付
 
-本文记录 `t聊 0.1.2` Android ARM64 内部测试包的可复现构建方式。该包用于真机联调，
+本文记录 `t聊 0.1.3` Android ARM64 内部测试包的可复现构建方式。该包用于真机联调，
 不是应用商店正式发行包。
 
 ## 1. 已验证环境
@@ -51,7 +51,7 @@ export PATH=/srv/tliao/build/toolchains/node-current/bin:$PATH
 
 脚本会执行：
 
-1. `npm ci`、TypeScript检查、30项移动端测试和Expo依赖检查；
+1. `npm ci`、TypeScript检查、31项移动端测试和Expo依赖检查；
 2. 从锁文件重新生成Android原生工程；
 3. 真实编译Kotlin、CMake、libsodium和SQLCipher；
 4. 用Hermes生成字节码，启用R8混淆和资源收缩；
@@ -67,14 +67,14 @@ export PATH=/srv/tliao/build/toolchains/node-current/bin:$PATH
 ## 4. 当前内部包
 
 ```text
-文件：tliao-android-0.1.2-internal-arm64.apk
+文件：tliao-android-0.1.3-internal-arm64.apk
 包名：com.tliao.mobile
-版本：0.1.2 (versionCode 3)
+版本：0.1.3 (versionCode 4)
 最低系统：Android 7.0 / API 24
 目标SDK：36
 ABI：arm64-v8a
 签名：Android Debug证书，仅限内部测试
-SHA-256：63fe4f7077aea77ad24aadeb04aaae98dd5a16a39374ad23e11e57ae5d2691d0
+SHA-256：74471ea565a9c9c237a2c232002ae2fb4ce6bd27facebe5f4603f9156b3422b9
 ```
 
 当前测试包使用生成的Debug证书，便于直接安装。后续版本若更换签名，Android不会允许
@@ -86,7 +86,7 @@ SHA-256：63fe4f7077aea77ad24aadeb04aaae98dd5a16a39374ad23e11e57ae5d2691d0
 
 ```bash
 adb devices
-adb install -r artifacts/mobile/0.1.2-internal/tliao-android-0.1.2-internal-arm64.apk
+adb install -r artifacts/mobile/0.1.3-internal/tliao-android-0.1.3-internal-arm64.apk
 ```
 
 安装前先核对SHA-256文件。安装后至少验证：
@@ -120,3 +120,14 @@ LazySodium及native方法增加保留规则，并让构建脚本同时检查R8 m
 Expo Prebuild生成的`mipmap`与`ic_launcher`资源已实际检查。公网Relay的健康、就绪、
 隐私政策和用户协议端点均返回HTTP 200；桌面Hub本机健康检查通过，并能向公网Relay
 创建真实5分钟配对二维码。扫码、六位码确认和真实Agent回复仍需在手机上完成最终验收。
+
+## 9. 0.1.3信封重试恢复
+
+0.1.2真机首次同步时，如果密文已通过原生验签解密、但随后写入SQLCipher或页面投影失败，
+原生模块会提前持久化入站计数器。客户端游标仍停留在旧值，重试同一信封时就会持续显示
+“已拒绝重复或乱序的加密信封”。0.1.3将处理改为两阶段：先验签解密，业务投影和游标
+持久化成功后，再显式提交入站计数器。
+
+安全状态格式由v1升级为v2。首次覆盖安装0.1.3时只清除旧版可能提前写入的入站计数器，
+保留设备身份、工作区密钥、登录状态和待发送信封，因此不应先卸载或重新配对。新增回归
+覆盖“第一次缓存写入失败、同一信封重试成功”，移动端31项测试及完整Release构建门禁通过。

@@ -9,8 +9,8 @@
 
 ```text
 公网Relay：https://tliao.103-185-249-133.sslip.io
-Android包：artifacts/mobile/0.1.2-internal/tliao-android-0.1.2-internal-arm64.apk
-APK SHA-256：63fe4f7077aea77ad24aadeb04aaae98dd5a16a39374ad23e11e57ae5d2691d0
+Android包：artifacts/mobile/0.1.3-internal/tliao-android-0.1.3-internal-arm64.apk
+APK SHA-256：74471ea565a9c9c237a2c232002ae2fb4ce6bd27facebe5f4603f9156b3422b9
 macOS包：desktop/src-tauri/target/release/bundle/dmg/t聊_0.1.3_aarch64.dmg
 DMG SHA-256：cd073a666a6981901ce5511d361a2ae27edbf2268a5d81706ea82c33d712b569
 ```
@@ -23,10 +23,14 @@ DMG SHA-256：cd073a666a6981901ce5511d361a2ae27edbf2268a5d81706ea82c33d712b569
 1. 从任意外网访问Relay健康接口，`/healthz`与`/readyz`都必须返回`ok: true`。
 2. 完全退出旧版t聊后安装0.1.3，避免两个版本争抢同一数据目录和8765端口。
 3. 打开桌面t聊，确认本地服务显示“运行中”和“已认证”；确认至少一个真实Agent在线。
-4. Android手机核对APK哈希后覆盖安装0.1.2。它与0.1.1使用同一测试签名且
-   `versionCode`已升为3，正常情况下会保留登录状态；只有系统明确报告签名冲突时才
+4. Android手机核对APK哈希后覆盖安装0.1.3。它与0.1.2使用同一测试签名且
+   `versionCode`已升为4，正常情况下会保留登录和配对状态，并自动修复旧版提前提交的
+   入站计数器；只有系统明确报告签名冲突时才
    卸载旧包，卸载会清除本地登录和缓存。
 5. 手机关闭Wi-Fi并使用4G/5G，确保测试的确经过公网Relay，而不是局域网直连。
+
+如果0.1.2曾显示“已拒绝重复或乱序的加密信封”，不要撤销设备或重新配对。直接覆盖安装
+0.1.3并启动一次，安全状态迁移会保留现有密钥并允许原信封重新补拉。
 
 ## 3. 内部验证码
 

@@ -115,6 +115,7 @@ function crypto(overrides: Record<string, unknown> = {}) {
       senderDeviceId: item.sender_device_id,
       deviceCounter: item.device_counter,
     })),
+    commitOpenedEnvelope: vi.fn(async () => undefined),
     ...overrides,
   };
 }
@@ -185,6 +186,7 @@ describe("MobileSyncEngine", () => {
     expect(cache.read().messages).toHaveLength(1);
     expect(cache.read().messages[0]?.content).toBe("secret reply");
     expect(core.openEnvelope).toHaveBeenCalledTimes(1);
+    expect(core.commitOpenedEnvelope).toHaveBeenCalledTimes(1);
   });
 
   it("recovers an out-of-retention cursor from an encrypted snapshot", async () => {
@@ -242,6 +244,44 @@ describe("MobileSyncEngine", () => {
     await engine.sync();
     expect(cache.read().cursor).toBe(10);
     expect(cache.read().rooms[0]?.title).toBe("Recovered");
+    expect(core.commitOpenedEnvelope).toHaveBeenCalledTimes(1);
+  });
+
+  it("commits replay protection only after the decrypted event is durable", async () => {
+    const mine = envelope(3);
+    const relay = api({
+      listEvents: vi.fn(async () => ({
+        events: [routed(mine)],
+        next_seq: 3,
+        latest_seq: 3,
+      })),
+    });
+    const core = crypto();
+    const cache = new MemorySyncCache();
+    const originalApply = cache.applyEvent.bind(cache);
+    let failOnce = true;
+    cache.applyEvent = vi.fn(async (...args: Parameters<typeof originalApply>) => {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error("simulated durable cache failure");
+      }
+      return originalApply(...args);
+    });
+    const engine = new MobileSyncEngine(
+      workspace,
+      relay as never,
+      cache,
+      core as never,
+    );
+
+    await expect(engine.sync()).rejects.toThrow("simulated durable cache failure");
+    expect(core.openEnvelope).toHaveBeenCalledTimes(1);
+    expect(core.commitOpenedEnvelope).not.toHaveBeenCalled();
+
+    await engine.sync();
+    expect(core.openEnvelope).toHaveBeenCalledTimes(2);
+    expect(core.commitOpenedEnvelope).toHaveBeenCalledTimes(1);
+    expect(cache.read().cursor).toBe(3);
   });
 
   it("refuses cursor recovery when no encrypted snapshot exists", async () => {

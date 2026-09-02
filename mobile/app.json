@@ -2,7 +2,7 @@
   "expo": {
     "name": "t聊",
     "slug": "tliao-mobile",
-    "version": "0.1.2",
+    "version": "0.1.3",
     "icon": "./assets/icon.png",
     "orientation": "portrait",
     "scheme": "tliao",
@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "com.tliao.mobile",
-      "versionCode": 3,
+      "versionCode": 4,
       "icon": "./assets/icon.png",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",

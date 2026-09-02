@@ -4,7 +4,8 @@ import ExpoModulesCore
 import Foundation
 import Security
 
-private let stateVersion = 1
+private let stateVersion = 2
+private let legacyStateVersion = 1
 private let pairwiseKeyId = "pairwise-v1"
 private let maxSafeCounter: Int64 = 9_007_199_254_740_991
 
@@ -114,9 +115,20 @@ private final class KeychainStateStore {
       throw SecureCoreFailure.storage("无法读取系统钥匙串（\(status)）")
     }
     do {
-      let state = try decoder.decode(SecureState.self, from: data)
-      guard state.version == stateVersion else {
+      var state = try decoder.decode(SecureState.self, from: data)
+      guard (legacyStateVersion...stateVersion).contains(state.version) else {
         throw SecureCoreFailure.storage("手机安全状态版本不受支持")
+      }
+      if state.version == legacyStateVersion {
+        state.version = stateVersion
+        // v1 advanced replay protection before the decrypted projection was
+        // durable. Drop only those legacy inbound counters so an interrupted
+        // first sync can safely retry after upgrading to v2.
+        for workspaceId in Array(state.workspaces.keys) {
+          guard var workspace = state.workspaces[workspaceId] else { continue }
+          workspace.acceptedCounters = [:]
+          state.workspaces[workspaceId] = workspace
+        }
       }
       return state
     } catch let error as SecureCoreFailure {
@@ -432,9 +444,9 @@ private final class SecureCore {
 
   func openEnvelope(_ envelope: [String: Any]) throws -> [String: Any] {
     try synchronized {
-      var state = try store.load()
+      let state = try store.load()
       let workspaceId = try requiredString(envelope, "workspace_id")
-      guard var workspace = state.workspaces[workspaceId] else {
+      guard let workspace = state.workspaces[workspaceId] else {
         throw SecureCoreFailure.storage("此工作区尚未完成安全配对")
       }
       let sender = try requiredString(envelope, "sender_device_id")
@@ -522,14 +534,34 @@ private final class SecureCore {
         throw SecureCoreFailure.crypto("解密内容不是UTF-8")
       }
       _ = try canonicalJSONData(plaintextJSON)
-      workspace.acceptedCounters[sender] = counter
-      state.workspaces[workspaceId] = workspace
-      try store.save(state)
       return [
         "plaintextJson": plaintextJSON,
         "senderDeviceId": sender,
         "deviceCounter": counter,
       ]
+    }
+  }
+
+  func commitOpenedEnvelope(_ input: [String: Any]) throws {
+    try synchronized {
+      var state = try store.load()
+      let workspaceId = try requiredString(input, "workspaceId")
+      guard var workspace = state.workspaces[workspaceId] else {
+        throw SecureCoreFailure.storage("此工作区尚未完成安全配对")
+      }
+      let sender = try requiredString(input, "senderDeviceId")
+      let counter = try requiredCounter(input, "deviceCounter")
+      guard sender == workspace.hubDeviceId else {
+        throw SecureCoreFailure.invalid("信封发送方与工作区不匹配")
+      }
+      let previous = workspace.acceptedCounters[sender] ?? 0
+      guard counter >= previous else {
+        throw SecureCoreFailure.invalid("不能回退已提交的信封计数器")
+      }
+      if counter == previous { return }
+      workspace.acceptedCounters[sender] = counter
+      state.workspaces[workspaceId] = workspace
+      try store.save(state)
     }
   }
 
@@ -618,6 +650,9 @@ public final class TliaoSecureCore: Module {
     }
     AsyncFunction("openEnvelope") { (envelope: [String: Any]) throws -> [String: Any] in
       try self.core.openEnvelope(envelope)
+    }
+    AsyncFunction("commitOpenedEnvelope") { (input: [String: Any]) throws in
+      try self.core.commitOpenedEnvelope(input)
     }
     AsyncFunction("deleteWorkspaceKeys") { (workspaceId: String) throws in
       try self.core.deleteWorkspaceKeys(workspaceId)

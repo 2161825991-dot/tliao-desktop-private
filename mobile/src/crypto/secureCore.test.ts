@@ -36,6 +36,7 @@ describe("TliaoSecureCore bridge", () => {
       derivePairingKey: vi.fn(),
       sealEnvelope: vi.fn(),
       openEnvelope: vi.fn(),
+      commitOpenedEnvelope: vi.fn(),
       deleteWorkspaceKeys: vi.fn(),
     });
     const identity = await secureCore.ensureDeviceIdentity();

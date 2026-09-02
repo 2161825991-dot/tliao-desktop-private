@@ -25,7 +25,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
-private const val STATE_VERSION = 1
+private const val STATE_VERSION = 2
+private const val LEGACY_STATE_VERSION = 1
 private const val PAIRWISE_KEY_ID = "pairwise-v1"
 private const val MAX_SAFE_COUNTER = 9_007_199_254_740_991L
 private val ISO_UTC_PATTERN = Regex(
@@ -238,7 +239,10 @@ private class SecureStateStore(private val context: Context) {
   }
 
   private fun decodeState(root: JSONObject): SecureState {
-    require(root.getInt("version") == STATE_VERSION) { "安全状态版本不受支持" }
+    val storedVersion = root.getInt("version")
+    require(storedVersion in LEGACY_STATE_VERSION..STATE_VERSION) {
+      "安全状态版本不受支持"
+    }
     val identityJson = root.optJSONObject("identity")
     val identity = identityJson?.let {
       IdentityState(
@@ -254,8 +258,14 @@ private class SecureStateStore(private val context: Context) {
     workspaces.keys().forEach { id ->
       val item = workspaces.getJSONObject(id)
       val counters = mutableMapOf<String, Long>()
-      item.optJSONObject("acceptedCounters")?.let { values ->
-        values.keys().forEach { sender -> counters[sender] = values.getLong(sender) }
+      // v1 committed the replay counter before the decrypted projection was
+      // durably saved. A cache failure could therefore permanently reject the
+      // same envelope on retry. Clear those legacy counters once; v2 commits
+      // them only after the TypeScript sync cache has completed successfully.
+      if (storedVersion >= STATE_VERSION) {
+        item.optJSONObject("acceptedCounters")?.let { values ->
+          values.keys().forEach { sender -> counters[sender] = values.getLong(sender) }
+        }
       }
       val envelopes = mutableMapOf<String, StoredEnvelope>()
       item.optJSONObject("envelopes")?.let { values ->
@@ -545,14 +555,27 @@ private class AndroidSecureCore(private val context: Context) {
       StandardCharsets.UTF_8,
     )
     canonicalJson(plaintextJson)
-    workspace.acceptedCounters[sender] = counter
-    state.workspaces[workspaceId] = workspace
-    store.save(state)
     mapOf(
       "plaintextJson" to plaintextJson,
       "senderDeviceId" to sender,
       "deviceCounter" to counter,
     )
+  }
+
+  fun commitOpenedEnvelope(input: Map<String, Any?>) = synchronized(lock) {
+    val state = store.load()
+    val workspaceId = requiredString(input, "workspaceId")
+    val workspace = state.workspaces[workspaceId]
+      ?: error("此工作区尚未完成安全配对")
+    val sender = requiredString(input, "senderDeviceId")
+    val counter = requiredCounter(input, "deviceCounter")
+    require(sender == workspace.hubDeviceId) { "信封发送方与工作区不匹配" }
+    val previous = workspace.acceptedCounters[sender] ?: 0
+    require(counter >= previous) { "不能回退已提交的信封计数器" }
+    if (counter == previous) return@synchronized
+    workspace.acceptedCounters[sender] = counter
+    state.workspaces[workspaceId] = workspace
+    store.save(state)
   }
 
   fun deleteWorkspaceKeys(workspaceId: String) = synchronized(lock) {
@@ -590,6 +613,9 @@ class TliaoSecureCore : Module() {
     }
     AsyncFunction("sealEnvelope") { input: Map<String, Any?> -> core.sealEnvelope(input) }
     AsyncFunction("openEnvelope") { input: Map<String, Any?> -> core.openEnvelope(input) }
+    AsyncFunction("commitOpenedEnvelope") { input: Map<String, Any?> ->
+      core.commitOpenedEnvelope(input)
+    }
     AsyncFunction("deleteWorkspaceKeys") { workspaceId: String ->
       core.deleteWorkspaceKeys(workspaceId)
     }

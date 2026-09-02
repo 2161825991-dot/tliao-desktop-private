@@ -113,6 +113,7 @@ describe("RelayApiClient fail-closed boundary", () => {
       derivePairingKey: vi.fn(),
       sealEnvelope: vi.fn(),
       openEnvelope: vi.fn(),
+      commitOpenedEnvelope: vi.fn(),
       deleteWorkspaceKeys: vi.fn(),
     });
     const envelope = {

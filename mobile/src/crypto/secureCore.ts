@@ -44,6 +44,12 @@ export interface OpenEnvelopeResult {
   deviceCounter: number;
 }
 
+export interface CommitOpenedEnvelopeInput {
+  workspaceId: string;
+  senderDeviceId: string;
+  deviceCounter: number;
+}
+
 interface TliaoSecureCoreNative {
   ensureDeviceIdentity(): Promise<PublicDeviceIdentity>;
   getPublicIdentity(): Promise<PublicDeviceIdentity | null>;
@@ -52,6 +58,7 @@ interface TliaoSecureCoreNative {
   derivePairingKey(input: PairingKeyInput): Promise<{ keyId: string }>;
   sealEnvelope(input: SealEnvelopeInput): Promise<RelayEnvelope>;
   openEnvelope(envelope: RelayEnvelope): Promise<OpenEnvelopeResult>;
+  commitOpenedEnvelope(input: CommitOpenedEnvelopeInput): Promise<void>;
   deleteWorkspaceKeys(workspaceId: string): Promise<void>;
 }
 
@@ -91,6 +98,8 @@ export const secureCore = {
     requiredModule().sealEnvelope(input),
   openEnvelope: (envelope: RelayEnvelope) =>
     requiredModule().openEnvelope(envelope),
+  commitOpenedEnvelope: (input: CommitOpenedEnvelopeInput) =>
+    requiredModule().commitOpenedEnvelope(input),
   deleteWorkspaceKeys: (workspaceId: string) =>
     requiredModule().deleteWorkspaceKeys(workspaceId),
 };

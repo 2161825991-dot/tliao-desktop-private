@@ -24,6 +24,7 @@ export interface ActiveRelayWorkspace {
 interface CryptoBoundary {
   sealEnvelope: typeof secureCore.sealEnvelope;
   openEnvelope: typeof secureCore.openEnvelope;
+  commitOpenedEnvelope: typeof secureCore.commitOpenedEnvelope;
 }
 
 interface RelayBoundary {
@@ -191,6 +192,7 @@ export class MobileSyncEngine {
       bootstrap.snapshot.envelope.envelope_id,
       event,
     );
+    await this.commitOpenedEnvelope(bootstrap.snapshot.envelope);
     return seq;
   }
 
@@ -218,6 +220,15 @@ export class MobileSyncEngine {
     } else {
       await this.cache.applyEvent(seq, envelope.envelope_id, event);
     }
+    await this.commitOpenedEnvelope(envelope);
+  }
+
+  private commitOpenedEnvelope(envelope: RelayEnvelope) {
+    return this.crypto.commitOpenedEnvelope({
+      workspaceId: envelope.workspace_id,
+      senderDeviceId: envelope.sender_device_id,
+      deviceCounter: envelope.device_counter,
+    });
   }
 
   private async decryptForThisDevice(

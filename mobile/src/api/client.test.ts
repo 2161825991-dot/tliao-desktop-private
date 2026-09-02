@@ -110,6 +110,7 @@ describe("RelayApiClient fail-closed boundary", () => {
       getPublicIdentity: vi.fn(),
       signRequest,
       signWebSocketChallenge: vi.fn(),
+      verifyDetachedSignature: vi.fn(),
       derivePairingKey: vi.fn(),
       sealEnvelope: vi.fn(),
       openEnvelope: vi.fn(),

@@ -2,10 +2,12 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { AppProviders } from "@/providers/AppProviders";
 import { colors } from "@/theme";
+import { AutoUpdateGate } from "@/update/AutoUpdateGate";
 
 export default function RootLayout() {
   return (
     <AppProviders>
+      <AutoUpdateGate />
       <StatusBar style="dark" />
       <Stack
         screenOptions={{

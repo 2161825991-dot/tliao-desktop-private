@@ -11,7 +11,7 @@ const fs = require("fs");
 const path = require("path");
 
 const PLUGIN_NAME = "with-tliao-secure-core";
-const PLUGIN_VERSION = "1.3.0";
+const PLUGIN_VERSION = "1.4.0";
 
 const SODIUM_PACKAGE_ID = "544C49414F53504D30303031";
 const SODIUM_PRODUCT_ID = "544C49414F53504D30303032";
@@ -267,10 +267,39 @@ subprojects { subproject ->
   const withSecureManifest = withAndroidManifest(
     withInlineModuleDependencies,
     (manifestConfig) => {
+    const manifest = manifestConfig.modResults.manifest;
     const application =
       manifestConfig.modResults.manifest.application?.[0]?.$;
     if (!application) throw new Error("无法找到 Android application 清单");
     application["android:allowBackup"] = "false";
+    manifest["uses-permission"] = manifest["uses-permission"] || [];
+    if (!manifest["uses-permission"].some(
+      (item) => item?.$?.["android:name"] === "android.permission.REQUEST_INSTALL_PACKAGES",
+    )) {
+      manifest["uses-permission"].push({
+        $: { "android:name": "android.permission.REQUEST_INSTALL_PACKAGES" },
+      });
+    }
+    const appNode = manifestConfig.modResults.manifest.application[0];
+    appNode.provider = appNode.provider || [];
+    if (!appNode.provider.some(
+      (item) => item?.$?.["android:authorities"] === "${applicationId}.updates",
+    )) {
+      appNode.provider.push({
+        $: {
+          "android:name": "androidx.core.content.FileProvider",
+          "android:authorities": "${applicationId}.updates",
+          "android:exported": "false",
+          "android:grantUriPermissions": "true",
+        },
+        "meta-data": [{
+          $: {
+            "android:name": "android.support.FILE_PROVIDER_PATHS",
+            "android:resource": "@xml/tliao_update_paths",
+          },
+        }],
+      });
+    }
     return manifestConfig;
     },
   );
@@ -281,6 +310,20 @@ subprojects { subproject ->
         modConfig.modRequest.platformProjectRoot,
         "app",
         "proguard-rules.pro",
+      );
+      const xmlDir = path.join(
+        modConfig.modRequest.platformProjectRoot,
+        "app",
+        "src",
+        "main",
+        "res",
+        "xml",
+      );
+      await fs.promises.mkdir(xmlDir, { recursive: true });
+      await fs.promises.writeFile(
+        path.join(xmlDir, "tliao_update_paths.xml"),
+        '<?xml version="1.0" encoding="utf-8"?>\n<paths xmlns:android="http://schemas.android.com/apk/res/android">\n  <cache-path name="verified_updates" path="verified-updates/" />\n</paths>\n',
+        "utf8",
       );
       const marker = "# tliao-jna-android-r8";
       const originalContents = await fs.promises.readFile(proguardPath, "utf8");

@@ -33,6 +33,7 @@ describe("TliaoSecureCore bridge", () => {
       getPublicIdentity: ensureDeviceIdentity,
       signRequest: vi.fn(),
       signWebSocketChallenge: vi.fn(),
+      verifyDetachedSignature: vi.fn(),
       derivePairingKey: vi.fn(),
       sealEnvelope: vi.fn(),
       openEnvelope: vi.fn(),

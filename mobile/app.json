@@ -2,7 +2,7 @@
   "expo": {
     "name": "t聊",
     "slug": "tliao-mobile",
-    "version": "0.1.4",
+    "version": "0.1.5",
     "icon": "./assets/icon.png",
     "orientation": "portrait",
     "scheme": "tliao",
@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "com.tliao.mobile",
-      "versionCode": 5,
+      "versionCode": 6,
       "icon": "./assets/icon.png",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -24,7 +24,8 @@
       },
       "permissions": [
         "CAMERA",
-        "POST_NOTIFICATIONS"
+        "POST_NOTIFICATIONS",
+        "REQUEST_INSTALL_PACKAGES"
       ],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",

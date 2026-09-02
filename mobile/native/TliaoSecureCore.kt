@@ -360,6 +360,13 @@ private class AndroidSecureCore(private val context: Context) {
     sign("tliao-ws-v1\n$challenge\n$deviceId".toByteArray(StandardCharsets.UTF_8), identity)
   }
 
+  fun verifyDetachedSignature(message: String, signatureText: String, publicKeyText: String): Boolean {
+    val signature = decodeBase64(signatureText, 64, "发布清单签名")
+    val publicKey = decodeBase64(publicKeyText, 32, "发布公钥")
+    val bytes = message.toByteArray(StandardCharsets.UTF_8)
+    return sodium.cryptoSignVerifyDetached(signature, bytes, bytes.size, publicKey)
+  }
+
   fun derivePairingKey(input: Map<String, Any?>): Map<String, Any> = synchronized(lock) {
     val state = store.load()
     val identity = state.identity ?: error("手机设备身份尚未创建")
@@ -607,6 +614,10 @@ class TliaoSecureCore : Module() {
     AsyncFunction("signRequest") { input: Map<String, Any?> -> core.signRequest(input) }
     AsyncFunction("signWebSocketChallenge") { challenge: String, deviceId: String ->
       core.signWebSocketChallenge(challenge, deviceId)
+    }
+    AsyncFunction("verifyDetachedSignature") {
+      message: String, signature: String, publicKey: String ->
+      core.verifyDetachedSignature(message, signature, publicKey)
     }
     AsyncFunction("derivePairingKey") { input: Map<String, Any?> ->
       core.derivePairingKey(input)

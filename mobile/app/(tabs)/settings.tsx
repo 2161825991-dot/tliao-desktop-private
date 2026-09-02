@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { Alert, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
+import { Alert, Linking, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { api } from "@/api";
 import { AppButton, Card, ErrorNotice, Screen, SectionTitle } from "@/components/ui";
 import { publicLinks } from "@/config";
@@ -12,10 +13,17 @@ import {
   useMobileData,
 } from "@/sync/runtime";
 import { colors } from "@/theme";
+import {
+  beginAndroidUpdate,
+  checkForAndroidUpdate,
+  type AndroidReleaseManifest,
+} from "@/update/appUpdater";
 
 export default function SettingsScreen() {
   const authLogout = useAuthStore((state) => state.logout);
   const realtime = useMobileData((state) => state.realtime);
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<AndroidReleaseManifest | null>(null);
   const devices = useQuery({
     queryKey: ["devices"],
     queryFn: ({ signal }) => api.listDevices(signal),
@@ -54,6 +62,35 @@ export default function SettingsScreen() {
     ]);
   };
 
+  const checkUpdate = async () => {
+    if (Platform.OS !== "android" || updateBusy) return;
+    setUpdateBusy(true);
+    try {
+      const { current, release } = await checkForAndroidUpdate();
+      setAvailableUpdate(release);
+      Alert.alert(
+        release ? `可更新到 ${release.version_name}` : "已经是最新版本",
+        release?.notes || `当前版本 ${current.versionName}`,
+      );
+    } catch (error) {
+      Alert.alert("检查更新失败", error instanceof Error ? error.message : "请稍后重试");
+    } finally {
+      setUpdateBusy(false);
+    }
+  };
+
+  const installUpdate = async () => {
+    if (!availableUpdate || updateBusy) return;
+    setUpdateBusy(true);
+    try {
+      await beginAndroidUpdate(availableUpdate);
+    } catch (error) {
+      Alert.alert("暂时无法更新", error instanceof Error ? error.message : "请稍后重试");
+    } finally {
+      setUpdateBusy(false);
+    }
+  };
+
   return (
     <Screen>
       <ScrollView contentContainerStyle={styles.content}>
@@ -83,6 +120,14 @@ export default function SettingsScreen() {
             </View>
           ))}
           {!devices.isLoading && !devices.data?.length ? <Text style={styles.detail}>暂无绑定设备</Text> : null}
+        </Card>
+        <Card>
+          <Text style={styles.heading}>应用更新</Text>
+          <Text style={styles.detail}>从 t聊 更新服务器获取签名清单，校验APK完整性与应用签名后再交给Android安装。</Text>
+          <AppButton busy={updateBusy} kind="secondary" onPress={() => void checkUpdate()} title="检查更新" />
+          {availableUpdate ? (
+            <AppButton busy={updateBusy} onPress={() => void installUpdate()} title={`安装 ${availableUpdate.version_name}`} />
+          ) : null}
         </Card>
         <Card>
           <Text style={styles.heading}>隐私与账号</Text>

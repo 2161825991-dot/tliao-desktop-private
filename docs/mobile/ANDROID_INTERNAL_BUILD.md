@@ -1,6 +1,6 @@
 # t聊 Android 内部测试包构建与交付
 
-本文记录 `t聊 0.1.3` Android ARM64 内部测试包的可复现构建方式。该包用于真机联调，
+本文记录 `t聊 0.1.4` Android ARM64 内部测试包的可复现构建方式。该包用于真机联调，
 不是应用商店正式发行包。
 
 ## 1. 已验证环境
@@ -67,14 +67,14 @@ export PATH=/srv/tliao/build/toolchains/node-current/bin:$PATH
 ## 4. 当前内部包
 
 ```text
-文件：tliao-android-0.1.3-internal-arm64.apk
+文件：tliao-android-0.1.4-internal-arm64.apk
 包名：com.tliao.mobile
-版本：0.1.3 (versionCode 4)
+版本：0.1.4 (versionCode 5)
 最低系统：Android 7.0 / API 24
 目标SDK：36
 ABI：arm64-v8a
 签名：Android Debug证书，仅限内部测试
-SHA-256：74471ea565a9c9c237a2c232002ae2fb4ce6bd27facebe5f4603f9156b3422b9
+SHA-256：b111912ea33ce05e4c958c50c016a905f59c962d9da5cf5e21cf3dd17b261c67
 ```
 
 当前测试包使用生成的Debug证书，便于直接安装。后续版本若更换签名，Android不会允许
@@ -86,7 +86,7 @@ SHA-256：74471ea565a9c9c237a2c232002ae2fb4ce6bd27facebe5f4603f9156b3422b9
 
 ```bash
 adb devices
-adb install -r artifacts/mobile/0.1.3-internal/tliao-android-0.1.3-internal-arm64.apk
+adb install -r artifacts/mobile/0.1.4-internal/tliao-android-0.1.4-internal-arm64.apk
 ```
 
 安装前先核对SHA-256文件。安装后至少验证：
@@ -131,3 +131,13 @@ Expo Prebuild生成的`mipmap`与`ic_launcher`资源已实际检查。公网Rela
 安全状态格式由v1升级为v2。首次覆盖安装0.1.3时只清除旧版可能提前写入的入站计数器，
 保留设备身份、工作区密钥、登录状态和待发送信封，因此不应先卸载或重新配对。新增回归
 覆盖“第一次缓存写入失败、同一信封重试成功”，移动端31项测试及完整Release构建门禁通过。
+
+## 10. 0.1.4数字房间编号兼容
+
+0.1.3真机继续同步后暴露第二个协议边界：旧桌面Hub从SQLite快照发送数字类型的
+`task_id`，而手机投影只接受字符串编号，因此显示“消息事件缺少消息或房间编号”。
+0.1.4在手机端兼容安全整数类型的旧`task_id`/`room_id`并统一转为字符串；桌面Hub的
+新投影也统一输出字符串`room_id`，不再发送`task_id`。
+
+修复覆盖现有已加密排队信封，不需要清空Relay、撤销设备或重新配对。Relay 21项、移动端
+31项、协议与桌面Relay 30项测试通过；完整484项Gradle任务和安装包安全门禁通过。

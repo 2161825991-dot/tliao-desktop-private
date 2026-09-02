@@ -359,6 +359,19 @@
   权限、源码/Source Map及敏感信息门禁通过。0.1.3 `versionCode 4` SHA-256为
   `74471ea565a9c9c237a2c232002ae2fb4ce6bd27facebe5f4603f9156b3422b9`。
 
+### 2026-09-02 Android 0.1.4数字房间编号兼容
+
+- 0.1.3真机已能安全重试原信封，但旧桌面Hub快照把SQLite整数房间编号保留为数字
+  `task_id`；手机投影的字符串读取器将其判为空，显示“消息事件缺少消息或房间编号”。
+- 0.1.4手机端接受安全整数形式的历史`task_id`/`room_id`并统一转成字符串，因0.1.3
+  两阶段提交未提前确认失败信封，现有密文可原样重试，无需重新登录、配对或绑定Agent。
+- Hub新生成的快照和`message.upsert`事件统一输出字符串`room_id`并移除`task_id`；测试
+  同时覆盖旧信封兼容和新信封契约。
+- Relay 21项、移动端31项、协议/桌面Relay 30项测试通过；ARM64 Release 484项Gradle
+  任务、Android v2签名、R8/JNA、原生库、权限和源码泄漏门禁通过。0.1.4
+  `versionCode 5` SHA-256为
+  `b111912ea33ce05e4c958c50c016a905f59c962d9da5cf5e21cf3dd17b261c67`。
+
 ## 尚未完成（发布阻塞）
 
 1. Android原生libsodium模块已实编进入0.1.1 APK；iOS仍需安装完整Xcode/CocoaPods并实际

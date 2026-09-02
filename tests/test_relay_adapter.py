@@ -712,6 +712,26 @@ class RelayAdapterTest(unittest.TestCase):
             self.assertEqual(
                 snapshot["payload"]["messages"][0]["content"], "snapshot secret"
             )
+            self.assertEqual(
+                snapshot["payload"]["messages"][0]["room_id"], str(room_id)
+            )
+            self.assertNotIn("task_id", snapshot["payload"]["messages"][0])
+
+            projected = server.relay_hub_event(
+                conn,
+                99,
+                "message.created",
+                {
+                    "message_id": "snapshot-message",
+                    "task_id": room_id,
+                    "from": "agent-1",
+                    "content": "snapshot secret",
+                },
+                room_id,
+                timestamp(),
+            )
+            self.assertEqual(projected["payload"]["message"]["room_id"], str(room_id))
+            self.assertNotIn("task_id", projected["payload"]["message"])
 
     def test_inbound_command_is_verified_decrypted_and_replay_safe(self):
         master = "desktop-keychain-device-secret-" + "y" * 48

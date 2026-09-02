@@ -2006,12 +2006,20 @@ def _relay_agent_projection(conn, agent_id):
 
 def relay_hub_event(conn, event_seq, event_type, payload, task_id, sent_at):
     if event_type == "message.created":
+        message = dict(payload)
+        message_id = message.get("message_id") or message.get("id")
+        room_id = message.get("room_id") or message.get("task_id") or task_id
+        if message_id is None or room_id is None:
+            return None
+        message["message_id"] = str(message_id)
+        message["room_id"] = str(room_id)
+        message.pop("task_id", None)
         return {
             "version": 1,
             "operation_id": f"event.message.{event_seq}",
             "type": "message.upsert",
             "sent_at": sent_at,
-            "payload": {"message": dict(payload)},
+            "payload": {"message": message},
         }
     if event_type in {
         "task.created",
@@ -2127,7 +2135,7 @@ def relay_snapshot_payload(conn, sent_at=None):
     ]
     message_rows = conn.execute(
         """
-        SELECT id AS message_id, task_id, from_agent AS 'from',
+        SELECT id AS message_id, task_id AS room_id, from_agent AS 'from',
                to_agent AS 'to', type, content, client_message_id,
                conversation_id, reply_to, interaction_id, agent_turn_index,
                status, created_at
@@ -2136,6 +2144,9 @@ def relay_snapshot_payload(conn, sent_at=None):
         """
     ).fetchall()
     messages = [row_to_dict(row) for row in reversed(message_rows)]
+    for message in messages:
+        message["message_id"] = str(message["message_id"])
+        message["room_id"] = str(message["room_id"])
     latest_local_seq = conn.execute(
         "SELECT COALESCE(MAX(seq), 0) AS seq FROM events"
     ).fetchone()["seq"]

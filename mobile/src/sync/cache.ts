@@ -35,12 +35,20 @@ function text(value: unknown, fallback = "") {
   return typeof value === "string" ? value : fallback;
 }
 
+function identifier(value: unknown) {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" && Number.isSafeInteger(value)) {
+    return String(value);
+  }
+  return "";
+}
+
 function nullableText(value: unknown) {
   return typeof value === "string" ? value : null;
 }
 
 function roomFromRecord(value: Record<string, unknown>, sentAt: string): Room {
-  const id = text(value.room_id || value.id);
+  const id = identifier(value.room_id ?? value.id);
   if (!id) throw new Error("房间事件缺少room_id");
   const agentIds = Array.isArray(value.agent_ids)
     ? value.agent_ids.filter((item): item is string => typeof item === "string")
@@ -80,8 +88,8 @@ function messageFromRecord(
   value: Record<string, unknown>,
   sentAt: string,
 ): ChatMessage {
-  const messageId = text(value.message_id || value.id);
-  const roomId = text(value.room_id || value.task_id);
+  const messageId = identifier(value.message_id ?? value.id);
+  const roomId = identifier(value.room_id ?? value.task_id);
   if (!messageId || !roomId) throw new Error("消息事件缺少消息或房间编号");
   const toAgent = text(value.to_agent || value.to);
   const clientMessageId = text(value.client_message_id);

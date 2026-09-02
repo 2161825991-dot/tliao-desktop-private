@@ -81,7 +81,8 @@ describe("SQLCipher-backed sync cache bridge", () => {
         messages: [
           {
             message_id: "message-1",
-            task_id: "room-1",
+            // Legacy Hub snapshots used SQLite's numeric task_id here.
+            task_id: 1,
             from: "agent-1",
             to: "user",
             type: "chat.message",
@@ -97,6 +98,7 @@ describe("SQLCipher-backed sync cache bridge", () => {
     expect(await restarted.getCursor()).toBe(5);
     expect(restarted.read().rooms[0]?.title).toBe("手机会话");
     expect(restarted.read().messages[0]?.content).toBe("已加密保存");
+    expect(restarted.read().messages[0]?.room_id).toBe("1");
     expect(restarted.read().agents[0]?.status).toBe("online");
   });
 

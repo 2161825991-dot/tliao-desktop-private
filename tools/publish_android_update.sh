@@ -22,7 +22,8 @@ apksigner="${TLIAO_ANDROID_APKSIGNER:-$android_home/build-tools/36.0.0/apksigner
 [[ "$public_base_url" == https://* ]] || { echo "Public update URL must use HTTPS" >&2; exit 1; }
 
 "$apksigner" verify --verbose "$apk_path" >/dev/null
-badging="$($aapt dump badging "$apk_path" | head -n 1)"
+badging="$($aapt dump badging "$apk_path")"
+badging="${badging%%$'\n'*}"
 package_name="$(sed -n "s/.*package: name='\([^']*\)'.*/\1/p" <<<"$badging")"
 version_code="$(sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" <<<"$badging")"
 version_name="$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<<"$badging")"

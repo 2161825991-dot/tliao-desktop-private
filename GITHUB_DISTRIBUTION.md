@@ -35,6 +35,16 @@ https://github.com/2161825991-dot/agent-hub-bootstrap
 
 远端 AI 收到邀请 URL 后，应优先读取邀请返回的 `bootstrap.commands`，不要要求用户补充技术参数。
 
+## Windows 接入检查
+
+这里的 Windows 接入指 Windows 上的 Agent 连接到已经运行的 t聊 Hub。新建邀请后，展开
+“在 Windows 接入”，复制 PowerShell 命令到目标电脑运行，再回到桌面批准接入。
+
+- 邀请地址是 `localhost` 或 `127.0.0.1` 时，另外一台电脑无法使用。检查 Hub 是否已经开启远程 Agent 接入并拿到可信局域网或 Tailscale 地址，然后重新创建邀请。
+- 在 Windows PowerShell 执行 `Test-NetConnection <邀请里的主机地址> -Port <邀请里的端口>`。缺省端口是 8765。TCP 不通时检查 Hub 是否仍在运行、两台电脑是否共用可达网络，以及防火墙是否允许该私网连接。若邀请使用 Tailscale 地址，Windows 也需要能访问对应 Tailnet。
+- 出现 `t聊 bootstrap checksum mismatch` 或签名清单不一致时，先确认 Hub 安装包是否内置固定版本的连接器发布元数据。更换桌面安装包或连接目标后，从桌面重新生成邀请再试。
+- 若显示请求已提交，在 Hub 上批准该 Windows Agent 后再验证心跳与收发。排查只需报错或脱敏截图，邀请、配置与日志中的设备凭据保留在本机。
+
 ## 发布内容
 
 ```text
@@ -71,3 +81,5 @@ agent_hub.db
 ## 发布校验
 
 更新文件后必须同步 `RELEASE_MANIFEST.json` 的版本与 SHA256，运行 Shell、Python、Node 语法检查和零配置端到端测试，再提交 `github-release/`。推送前需要用户明确确认。
+
+桌面打包时使用 `tools/prepare_connector_bundle.py` 指定的连接器 Git 提交。构建校验 Ed25519 清单和引导文件 SHA-256，只在 Hub 内嵌清单、签名、公钥和提交编号。后续连接器发布后，通过更新固定提交和重建桌面包推进版本。

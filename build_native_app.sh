@@ -60,6 +60,7 @@ fi
 
 rm -rf "$PYINSTALLER_WORK" "$APP_BUILD"
 mkdir -p "$PYINSTALLER_WORK/spec" "$PYINSTALLER_WORK/work" "$PYINSTALLER_WORK/dist"
+"$VENV/bin/python" "$ROOT/tools/prepare_connector_bundle.py" "$PYINSTALLER_WORK/connector-release"
 
 # PyArmor 加密核心模块（反反编译）
 if "$VENV/bin/python" -m pyarmor version >/dev/null 2>&1; then
@@ -87,7 +88,7 @@ fi
   --workpath "$PYINSTALLER_WORK/work" \
   --distpath "$PYINSTALLER_WORK/dist" \
   --add-data "$ROOT/public:public" \
-  --add-data "$ROOT/github-release:github-release" \
+  --add-data "$PYINSTALLER_WORK/connector-release:github-release" \
   --collect-submodules fastapi \
   --collect-submodules nacl \
   --collect-submodules starlette \

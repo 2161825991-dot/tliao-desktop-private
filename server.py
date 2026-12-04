@@ -200,10 +200,16 @@ ROOM_CONTEXT_CHAR_LIMIT = 16000
 ROOM_CONTEXT_DELTA_MESSAGE_LIMIT = 80
 ROOM_CONTEXT_DELTA_CHAR_LIMIT = 12000
 SAFE_AGENT_COMMANDS = {"probe", "reload_endpoints", "retry_delivery", "restart_connector"}
-GITHUB_RAW_BASE = os.environ.get(
-    "AGENT_HUB_GITHUB_RAW_BASE",
-    "https://raw.githubusercontent.com/2161825991-dot/agent-hub-bootstrap/main",
-).rstrip("/")
+CONNECTOR_RAW_BASE = "https://raw.githubusercontent.com/2161825991-dot/agent-hub-bootstrap"
+release_revision_file = RELEASE_DIR / "bootstrap-revision.txt"
+RELEASE_REVISION = release_revision_file.read_text(encoding="ascii").strip() if release_revision_file.is_file() else ""
+if RELEASE_REVISION and not re.fullmatch(r"[0-9a-f]{40}", RELEASE_REVISION):
+    raise ValueError("Invalid bundled connector release revision")
+GITHUB_RAW_BASE = (
+    f"{CONNECTOR_RAW_BASE}/{RELEASE_REVISION}"
+    if RELEASE_REVISION
+    else os.environ.get("AGENT_HUB_GITHUB_RAW_BASE", f"{CONNECTOR_RAW_BASE}/main").rstrip("/")
+)
 
 STANDARD_AGENT_SCOPES = (
     "agent:self",
@@ -811,15 +817,6 @@ def invite_public_payload(row, port, include_secret=False, token=None):
     }
     if include_secret:
         kind = payload["agent_kind"]
-        join_ps1_sha256 = file_sha256(RELEASE_DIR / "join-agenthub.ps1")
-        join_sh_sha256 = file_sha256(RELEASE_DIR / "join-agenthub.sh")
-        install_ps1_sha256 = file_sha256(RELEASE_DIR / "install-agent.ps1")
-        install_sh_sha256 = file_sha256(RELEASE_DIR / "install-agent.sh")
-        openclaw_connector_sha256 = file_sha256(RELEASE_DIR / "agenthub_openclaw_connector.mjs")
-        hermes_connector_sha256 = file_sha256(RELEASE_DIR / "agenthub_hermes_connector.py")
-        claude_code_connector_sha256 = file_sha256(RELEASE_DIR / "agenthub_claude_code_connector.mjs")
-        codex_connector_sha256 = file_sha256(RELEASE_DIR / "agenthub_codex_connector.mjs")
-        mcp_server_sha256 = file_sha256(RELEASE_DIR / "agenthub_mcp_server.py")
         release_manifest_sha256 = file_sha256(RELEASE_DIR / "RELEASE_MANIFEST.json")
         try:
             release_manifest = json.loads((RELEASE_DIR / "RELEASE_MANIFEST.json").read_text(encoding="utf-8"))
@@ -829,12 +826,27 @@ def invite_public_payload(row, port, include_secret=False, token=None):
             release_manifest = {}
             release_public_key = ""
             release_signature = ""
+
+        def connector_sha256(name):
+            if RELEASE_REVISION:
+                return release_manifest["sha256"][name]
+            return file_sha256(RELEASE_DIR / name)
+
+        join_ps1_sha256 = connector_sha256("join-agenthub.ps1")
+        join_sh_sha256 = connector_sha256("join-agenthub.sh")
+        install_ps1_sha256 = connector_sha256("install-agent.ps1")
+        install_sh_sha256 = connector_sha256("install-agent.sh")
+        openclaw_connector_sha256 = connector_sha256("agenthub_openclaw_connector.mjs")
+        hermes_connector_sha256 = connector_sha256("agenthub_hermes_connector.py")
+        claude_code_connector_sha256 = connector_sha256("agenthub_claude_code_connector.mjs")
+        codex_connector_sha256 = connector_sha256("agenthub_codex_connector.mjs")
+        mcp_server_sha256 = connector_sha256("agenthub_mcp_server.py")
         powershell_command = (
-            f'$u="{invite_url}"; $p="$env:TEMP\\join-agenthub.ps1"; '
-            f'irm "{GITHUB_RAW_BASE}/join-agenthub.ps1" -OutFile $p; '
+            f'$u="{invite_url}"; $b="{GITHUB_RAW_BASE}"; $p="$env:TEMP\\join-agenthub.ps1"; '
+            'Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri "$b/join-agenthub.ps1" -OutFile $p; '
             f'if((Get-FileHash -Path $p -Algorithm SHA256).Hash.ToLowerInvariant() -ne "{join_ps1_sha256}")'
             '{Remove-Item -Force $p -ErrorAction SilentlyContinue; throw "t聊 bootstrap checksum mismatch"}; '
-            'powershell -NoProfile -ExecutionPolicy Bypass -File $p -InviteUrl $u'
+            'powershell -NoProfile -ExecutionPolicy Bypass -File $p -InviteUrl $u -RawBase $b'
         )
         shell_command = (
             'p="${TMPDIR:-/tmp}/join-agenthub.sh"; '
@@ -844,7 +856,7 @@ def invite_public_payload(row, port, include_secret=False, token=None):
             'else echo "t聊 requires a SHA256 tool" >&2; rm -f "$p"; exit 1; fi; '
             f'[ "$a" = "{join_sh_sha256}" ] || '
             '{ echo "t聊 bootstrap checksum mismatch" >&2; rm -f "$p"; exit 1; }; '
-            f'bash "$p" --invite-url "{invite_url}"'
+            f'bash "$p" --invite-url "{invite_url}" --raw-base "{GITHUB_RAW_BASE}"'
         )
         payload.update(
             {

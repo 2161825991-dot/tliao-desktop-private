@@ -358,6 +358,7 @@ export const createInvite = (
       url?: string;
       install_command?: string;
       ai_instructions?: string;
+      bootstrap?: { commands?: { windows_powershell?: string } };
     };
   }>("/invites", {
     method: "POST",

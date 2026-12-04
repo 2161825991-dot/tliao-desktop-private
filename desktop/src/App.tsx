@@ -127,6 +127,7 @@ export default function App() {
   const [showCreate, setShowCreate] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
   const [inviteResult, setInviteResult] = useState("");
+  const [inviteWindowsCommand, setInviteWindowsCommand] = useState("");
   const [taskRemoval, setTaskRemoval] = useState<{
     id: number;
     title: string;
@@ -767,9 +768,11 @@ export default function App() {
       {showInvite && (
         <InviteModal
           result={inviteResult}
+          windowsCommand={inviteWindowsCommand}
           onClose={() => {
             setShowInvite(false);
             setInviteResult("");
+            setInviteWindowsCommand("");
           }}
           onCreate={async (kind, name) => {
             if (!status.agentPlaneEnabled) {
@@ -788,6 +791,7 @@ export default function App() {
               invite.url ||
               JSON.stringify(invite, null, 2);
             setInviteResult(text);
+            setInviteWindowsCommand(invite.bootstrap?.commands?.windows_powershell ?? "");
             try {
               await navigator.clipboard.writeText(text);
             } catch {
@@ -1458,6 +1462,7 @@ function InviteModal({
   onClose,
   onCreate,
   result,
+  windowsCommand,
 }: {
   onClose: () => void;
   onCreate: (
@@ -1465,6 +1470,7 @@ function InviteModal({
     name: string,
   ) => Promise<void>;
   result: string;
+  windowsCommand: string;
 }) {
   const [kind, setKind] = useState<"openclaw" | "codex" | "claude-code" | "hermes">("openclaw");
   const [name, setName] = useState("OpenClaw");
@@ -1496,7 +1502,21 @@ function InviteModal({
           ))}
         </div>
         <label className="field"><span>显示名称</span><input maxLength={80} onChange={(event) => setName(event.target.value)} value={name} /></label>
-        {result && <div className="invite-result"><strong>邀请已生成</strong><textarea readOnly value={result} /><button className="secondary-button" onClick={() => void navigator.clipboard.writeText(result).catch(() => setError("复制失败，请手动选择上方内容。"))} type="button">再次复制</button></div>}
+        {result && (
+          <div className="invite-result">
+            <strong>邀请已生成</strong>
+            <textarea aria-label="Agent 邀请" readOnly value={result} />
+            <button className="secondary-button" onClick={() => void navigator.clipboard.writeText(result).catch(() => setError("复制失败，请手动选择上方内容。"))} type="button">复制邀请</button>
+            {windowsCommand && (
+              <details>
+                <summary>在 Windows 接入</summary>
+                <p className="muted-copy">在能访问这台电脑的 Windows PowerShell 中运行，然后回到 t聊批准接入。</p>
+                <textarea aria-label="Windows PowerShell 命令" readOnly value={windowsCommand} />
+                <button className="secondary-button" onClick={() => void navigator.clipboard.writeText(windowsCommand).catch(() => setError("复制失败，请手动选择上方 Windows 命令。"))} type="button">复制 Windows 命令</button>
+              </details>
+            )}
+          </div>
+        )}
         {error && <p className="error-message">{error}</p>}
         <div className="modal-actions"><button className="secondary-button" onClick={onClose} type="button">完成</button><button className="primary-button" disabled={busy} type="submit">{busy ? "生成中…" : "生成邀请"}</button></div>
       </form>

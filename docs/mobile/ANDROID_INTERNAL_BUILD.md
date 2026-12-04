@@ -1,7 +1,7 @@
 # t聊 Android 内部测试包构建与交付
 
-本文记录 `t聊 0.1.4` Android ARM64 内部测试包的可复现构建方式。该包用于真机联调，
-不是应用商店正式发行包。
+本文说明 Android ARM64 内部测试包的构建、验签和更新。当前版本、下载入口和 SHA-256 见
+[版本基线](../README.md#当前基线)。
 
 ## 1. 已验证环境
 
@@ -51,7 +51,7 @@ export PATH=/srv/tliao/build/toolchains/node-current/bin:$PATH
 
 脚本会执行：
 
-1. `npm ci`、TypeScript检查、31项移动端测试和Expo依赖检查；
+1. `npm ci`、TypeScript 检查、移动端测试和 Expo 依赖检查；
 2. 从锁文件重新生成Android原生工程；
 3. 真实编译Kotlin、CMake、libsodium和SQLCipher；
 4. 用Hermes生成字节码，启用R8混淆和资源收缩；
@@ -64,21 +64,11 @@ export PATH=/srv/tliao/build/toolchains/node-current/bin:$PATH
 4核8GB机器必须保留脚本中的单Worker和2GB JVM限制。实际测试中，未限制并发的R8会
 占满内存并拖慢SSH；限制后完整增量构建约3分钟，全量预构建约8分钟。
 
-## 4. 当前内部包
+## 4. 安装包约定
 
-```text
-文件：tliao-android-0.1.4-internal-arm64.apk
-包名：com.tliao.mobile
-版本：0.1.4 (versionCode 5)
-最低系统：Android 7.0 / API 24
-目标SDK：36
-ABI：arm64-v8a
-签名：Android Debug证书，仅限内部测试
-SHA-256：b111912ea33ce05e4c958c50c016a905f59c962d9da5cf5e21cf3dd17b261c67
-```
-
-当前测试包使用生成的Debug证书，便于直接安装。后续版本若更换签名，Android不会允许
-覆盖安装，需先卸载旧测试包。商店发布必须使用独立、备份并受控的正式签名密钥重新构建。
+内部包使用包名 `com.tliao.mobile`，最低 API 24，目标 SDK 36，ABI 为 `arm64-v8a`。
+覆盖升级必须使用既有测试签名和递增的 `versionCode`。如遇签名冲突，先比对签名证书，
+保留原应用及数据用于复验。商店发行需要单独管理正式签名、构建产物和更新通道。
 
 ## 5. 真机安装
 
@@ -86,10 +76,10 @@ SHA-256：b111912ea33ce05e4c958c50c016a905f59c962d9da5cf5e21cf3dd17b261c67
 
 ```bash
 adb devices
-adb install -r artifacts/mobile/0.1.4-internal/tliao-android-0.1.4-internal-arm64.apk
+adb install -r artifacts/mobile/0.1.5-internal/tliao-android-0.1.5-internal-arm64.apk
 ```
 
-安装前先核对SHA-256文件。安装后至少验证：
+示例针对 0.1.5。下载位置不同则替换 APK 路径。安装前从[版本基线](../README.md#当前基线)核对 SHA-256。安装后至少验证：
 
 - 邮箱登录（生产邮件Provider配置完成后）；
 - 扫描桌面配对二维码并核对6位确认码；
@@ -141,3 +131,16 @@ Expo Prebuild生成的`mipmap`与`ic_launcher`资源已实际检查。公网Rela
 
 修复覆盖现有已加密排队信封，不需要清空Relay、撤销设备或重新配对。Relay 21项、移动端
 31项、协议与桌面Relay 30项测试通过；完整484项Gradle任务和安装包安全门禁通过。
+
+## 11. 从服务器发布应用内更新
+
+0.1.5 需要先覆盖安装，之后可以检查较高版本更新。应用验签 Ed25519 清单，验证 APK 的
+HTTPS 来源、大小、SHA-256、包名、版本与签名证书，然后唤起 Android 系统安装器，由用户确认。
+
+1. 同步更新 `mobile/app.json` 的 `version` 和 `android.versionCode`，以及 `mobile/package.json` 和锁文件里的版本元数据。
+2. 使用原测试签名运行构建脚本。发布前比对旧包和新包的签名证书指纹，并核对 `versionCode` 确实递增。
+3. 由有权的运维人员在发布主机使用 `tools/publish_android_update.sh <apk> <HTTPS原点> "<更新说明>"`。Manifest 签名私钥留在发布主机，与 APK 签名密钥分别管理。
+4. 脚本依次发布 APK、`latest.json.sig` 和 `latest.json`。从客户端网络复验清单签名和 APK 哈希，再用旧版实机验证系统安装确认及账号、配对和数据保留。
+
+服务端更新入口位于 Relay 原点下的 `/releases/android/`。GitHub Release 下载与应用内更新通道独立。
+0.1.5 到更高版本的完整真机覆盖升级仍待验证。

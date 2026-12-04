@@ -2,7 +2,7 @@
 
 ## 1. 任务目标
 
-在一台干净的 Windows 10/11 x64 电脑上，从私有 GitHub 仓库源码构建并验收
+在一台干净的 Windows 10/11 x64 电脑上，从 GitHub 主仓库的 `main` 构建并验收
 t聊桌面客户端。最终产物是可安装、可卸载、可后台运行、可自动恢复本地 Hub 的
 Windows x64 安装包。
 
@@ -108,7 +108,7 @@ git switch -c windows/x64-shell
 ### W0：建立 Windows 基线
 
 - 安装工具链；
-- 克隆私有仓库；
+- 克隆 GitHub 主仓库；
 - 运行 Python、React 和 Rust 测试；
 - 记录所有仅因平台造成的失败；
 - 不在此阶段修改业务接口。

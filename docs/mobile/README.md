@@ -15,13 +15,10 @@ server.py     现有桌面 Hub，增加受限 Relay 适配层
 PostgreSQL、Redis、HTTPS/WSS、托管密钥和脱敏日志。任何本地开发降级都不得改变
 协议、鉴权或端到端加密边界。
 
-当前首个工程里程碑：
+从[版本与服务状态](../README.md#当前基线)确认当前可用包及验收边界。Android 已有 Kotlin 原生加密、SQLCipher、真实配对、消息同步及应用内更新；
+iOS 已有 Swift 源码与预构建配置，实际编译与真机验收仍待完成。
 
-1. Relay 账号、设备、配对、信封、游标和幂等测试可运行。
-2. 移动端能登录、扫码、浏览会话、发送本地队列消息并展示 Agent 状态。
-3. Hub 建立 Relay 表结构并提供不泄露管理员凭据的适配接口。
-4. 三端共享契约测试通过。
-
-Android ARM64内部测试包已经生成；复现构建、签名边界、APK扫描和真机安装步骤见
-[ANDROID_INTERNAL_BUILD.md](./ANDROID_INTERNAL_BUILD.md)。该包只用于真机联调，
-正式邮件Provider、推送、商店签名和双端真机验收仍未完成。
+- 首次联调：[Android 真机收发与故障排查](PUBLIC_ANDROID_E2E_RUNBOOK.md)。
+- 生成 APK 或更新：[Android 构建、签名与服务器更新](ANDROID_INTERNAL_BUILD.md)。
+- 修改配对、信封或缓存：[协议 v1](PROTOCOL_V1.md)与[威胁模型](THREAT_MODEL.md)。
+- 查历史证据：[实施记录](IMPLEMENTATION_STATUS.md)。

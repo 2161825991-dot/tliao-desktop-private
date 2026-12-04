@@ -3,11 +3,13 @@
 React Native + Expo Prebuild + TypeScript 客户端。手机只访问云端 Relay
 的 `/v1` API，不直接访问桌面 Hub 的 `/admin/v1`。
 
+版本和下载见[项目文档](../docs/README.md#当前基线)，真机联调和更新从[移动文档](../docs/mobile/README.md)开始。
+
 ## 本地运行
 
 ```bash
 cd mobile
-npm install
+npm ci
 cp .env.example .env.local
 npm run typecheck
 npm test

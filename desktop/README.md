@@ -2,6 +2,8 @@
 
 React + Vite 静态资源直接进入 Tauri Bundle，Python Hub 不负责页面。
 
+当前版本、已验证平台及对应下载见[版本基线](../docs/README.md#当前基线)。
+
 ## 已实现
 
 - Tauri 2 + React + TypeScript + Vite；
@@ -43,7 +45,9 @@ npm run desktop:build
 ```
 
 当前内部测试包尚未使用 Apple Developer ID 签名或公证。正式客户发布前必须
-补齐签名、公证、干净 Mac 安装验收和完整 24 小时后台稳定性门禁。
+补齐签名、公证和干净 Mac 安装验收。历史 24 小时 QA 采样、权限修正及复查结果见
+[QA 总报告](reports/QA_TEST_REPORT_2026-07-27.md)，0.1.3 的发布复验见
+[0.1.3 报告](reports/QA_RELEASE_CHECK_2026-08-31.md)。
 
 0.1.3 内部包已经把 Relay 配置传给应用内 Python Hub，用户不需要在终端设置
 `AGENT_HUB_RELAY_*`。Relay 仅由 Hub 主动发起 HTTPS/WSS 出站连接，不开放家庭公网

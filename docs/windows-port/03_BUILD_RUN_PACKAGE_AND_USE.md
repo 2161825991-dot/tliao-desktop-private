@@ -38,7 +38,7 @@ py -0p
 
 ## 2. 获取源码
 
-使用被授权的GitHub账号：
+从 GitHub 主仓库克隆：
 
 ```powershell
 git clone https://github.com/2161825991-dot/tliao-desktop-private.git
@@ -47,13 +47,8 @@ git switch -c windows/x64-shell
 git status
 ```
 
-仓库是私有的。不要：
-
-- Fork到公开账户；
-- 上传到公共网盘；
-- 把PAT写进脚本或日志；
-- 把完整源码发给未授权客户；
-- 在安装包内附带源码。
+提交前检查源码之外的本机资料。凭据、真实配置、数据库、日志和用户数据不得进入 Git 或安装包。
+发布安装包前仍需执行源码和敏感信息扫描。
 
 建议Git使用UTF-8，PowerShell脚本保持UTF-8 with BOM或经实际版本验证的UTF-8，
 并遵守仓库`.gitattributes`。中文乱码不是把源文件转成ANSI的理由。

@@ -5,22 +5,22 @@
 
 ## 阅读顺序
 
-1. `00_READ_THIS_FIRST.md`：先读，包含任务边界、现状和交付物。
-2. `01_ARCHITECTURE_AND_DATA_FLOW.md`：理解进程、数据和通信边界。
-3. `02_WINDOWS_IMPLEMENTATION_GUIDE.md`：逐项实现 Windows 平台能力。
-4. `03_BUILD_RUN_PACKAGE_AND_USE.md`：开发、构建、安装和使用。
-5. `04_API_SECURITY_AND_STORAGE_CONTRACT.md`：不可擅自改变的接口与安全契约。
-6. `05_TEST_ACCEPTANCE_AND_RELEASE.md`：测试矩阵与发布门禁。
-7. `WINDOWS_AGENT_HANDOFF.md`：一份可整体复制给 Windows Agent 的执行说明。
+1. [执行入口](00_READ_THIS_FIRST.md)说明任务边界、现状和交付物。
+2. [架构与数据流](01_ARCHITECTURE_AND_DATA_FLOW.md)说明进程和通信边界。
+3. [平台实现](02_WINDOWS_IMPLEMENTATION_GUIDE.md)列出 Windows 适配步骤。
+4. [开发与打包](03_BUILD_RUN_PACKAGE_AND_USE.md)说明构建、安装和使用。
+5. [API、安全与存储](04_API_SECURITY_AND_STORAGE_CONTRACT.md)定义共享契约。
+6. [验收与发布](05_TEST_ACCEPTANCE_AND_RELEASE.md)提供测试矩阵与门禁。
+7. [Agent 交接稿](WINDOWS_AGENT_HANDOFF.md)可供接手 Agent 通读。
 
 ## 当前版本事实
 
-- 桌面版本：`0.1.2`
+- 当前桌面源码基线：`0.1.3`。历史移植材料中出现的 `0.1.2` 是起始参考版本。以[当前版本基线](../README.md#当前基线)为准。
 - Hub 版本：`2.0.0`
 - 已可构建平台：macOS ARM64
 - Windows 目标：Windows 10/11 x64
 - Windows 状态：尚未完成原生 Sidecar、Credential Manager、Named Pipe 和安装包
-- GitHub 仓库：私有，不允许改为公开
+- GitHub `main` 为共享源码基线，私有配置和真实用户数据只保留在本机。
 - 当前 Windows 任务性质：从共享源码复现，不是从 Mac 二进制转换
 
 ## 一句话原则

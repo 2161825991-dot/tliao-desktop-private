@@ -15,13 +15,15 @@
 
 ## 当前版本事实
 
-- 当前桌面源码基线：`0.1.3`。历史移植材料中出现的 `0.1.2` 是起始参考版本。以[当前版本基线](../README.md#当前基线)为准。
+- 当前桌面源码基线：`0.1.4`。历史移植材料中的 `0.1.2` 是起始参考版本。以[当前版本基线](../README.md#当前基线)为准。
 - Hub 版本：`2.0.0`
 - 已可构建平台：macOS ARM64
 - Windows 目标：Windows 10/11 x64
 - Windows 状态：尚未完成原生 Sidecar、Credential Manager、Named Pipe 和安装包
 - GitHub `main` 为共享源码基线，私有配置和真实用户数据只保留在本机。
 - 当前 Windows 任务性质：从共享源码复现，不是从 Mac 二进制转换
+
+如果手上已经有 Windows Agent，要连到运行中的 Mac Hub，请用[Windows 接入检查](../../GITHUB_DISTRIBUTION.md#windows-接入检查)。
 
 ## 一句话原则
 

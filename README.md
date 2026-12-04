@@ -6,7 +6,7 @@ t聊把电脑上的 Agent 接入统一的会话界面。桌面 Hub 管理会话�
 
 | 平台 | 安装包 | 状态 |
 | --- | --- | --- |
-| macOS · Apple Silicon | [桌面 0.1.3 DMG](https://github.com/2161825991-dot/tliao-desktop-private/releases/tag/v0.1.3-internal) | 内部联调，尚未完成 Apple 公证 |
+| macOS · Apple Silicon | [桌面 0.1.4 DMG](https://github.com/2161825991-dot/tliao-desktop-private/releases/tag/v0.1.4-internal) | 修复 Windows Agent 入网校验问题，内部联调，尚未完成 Apple 公证 |
 | Android · ARM64 | [手机 0.1.5 APK](https://github.com/2161825991-dot/tliao-desktop-private/releases/tag/mobile-v0.1.5-internal) | 内部联调，已有旧版的测试设备应覆盖安装以保留配对 |
 | Windows · x64 | [复现与验收指南](docs/windows-port/README.md) | 暂无已验证的安装包 |
 | iOS | [手机版文档](docs/mobile/README.md) | 原生代码已入仓，待实际编译和真机验收 |

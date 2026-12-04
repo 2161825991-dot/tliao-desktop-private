@@ -4,6 +4,8 @@ t聊把电脑上的 Agent 接入统一的会话界面。桌面 Hub 管理会话�
 
 ## 下载与使用
 
+**当前没有正式客户版。** 下列 Mac DMG 和 Android APK 用于内部测试。Windows Agent 可通过邀请联调，Windows 桌面 App 仍在移植。
+
 | 平台 | 安装包 | 状态 |
 | --- | --- | --- |
 | macOS · Apple Silicon | [桌面 0.1.4 DMG](https://github.com/2161825991-dot/tliao-desktop-private/releases/tag/v0.1.4-internal) | 修复 Windows Agent 入网校验问题，内部联调，尚未完成 Apple 公证 |
@@ -14,6 +16,8 @@ t聊把电脑上的 Agent 接入统一的会话界面。桌面 Hub 管理会话�
 桌面端关窗后继续运行 Hub。可以用 Dock 或托盘恢复窗口，使用“彻底退出”停止由桌面壳托管的 Hub。添加 Agent 时，在 **Agent 管理 → 添加 Agent** 选择 OpenClaw、Hermes、Claude Code 或 Codex，生成邀请并批准接入。
 
 手机联调从 [Android 真机联调手册](docs/mobile/PUBLIC_ANDROID_E2E_RUNBOOK.md) 开始。GitHub 发布页可提供安装包。远程登录、配对和聊天还需要可用的 Relay 和在线桌面 Hub，请先看 [版本与服务状态](docs/README.md#当前基线)。
+
+安装、连接或同步失败时，看 [t聊常见故障与处理](docs/TROUBLESHOOTING.md)。
 
 ## 开发与交接
 

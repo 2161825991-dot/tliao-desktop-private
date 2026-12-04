@@ -4,13 +4,16 @@
 
 核对日期为 2026-12-04。各平台分别编号，Hub 的 2.0.0 与桌面壳的 0.1.4 属于不同组件。
 
-| 组件 | GitHub 基线 | 验证状态 |
+**目前没有正式客户发行版。** GitHub 可以公开下载内测产物。“Latest” 是 GitHub 默认展示标记，Android 0.1.5 的签名与验收状态仍属内测。
+
+| 组件 | 发布状态 | 下载与验收 |
 | --- | --- | --- |
-| macOS ARM64 | 桌面壳 0.1.4，内置 Hub 2.0.0。[DMG](https://github.com/2161825991-dot/tliao-desktop-private/releases/tag/v0.1.4-internal) | 通过桌面测试、包签名结构、DMG 安全扫描及 Windows 邀请文件校验。Windows 真机、Apple 公证及干净 Mac 验收待完成。 |
-| Android ARM64 | 0.1.5，`versionCode 6`，包名 `com.tliao.mobile`。[APK](https://github.com/2161825991-dot/tliao-desktop-private/releases/tag/mobile-v0.1.5-internal) | 本机 APK 与 Release SHA-256 一致。旧版真机曾完成登录与配对，真实 Codex 在 Hub 侧生成回复。0.1.5 上手机显示回复、跨版本应用内升级均待复验。 |
-| iOS | Swift 原生模块和 Expo 预构建配置 | 完整编译、签名、真机闭环待完成。 |
-| Windows 10/11 x64 | 共享源码与平台移植说明 | Windows Sidecar、系统凭据与生命周期适配、安装包待交付。 |
-| Relay | FastAPI、PostgreSQL、Redis、Caddy 的单节点部署基线 | 2026-09 有健康记录。2026-12-04 从本机访问内测端点时 TLS 握手失败，当前在线状态待独立确认。 |
+| macOS ARM64 桌面 App | **内部测试** | 桌面壳 0.1.4，内置 Hub 2.0.0。通过桌面测试、包签名结构、DMG 安全扫描和 Windows 邀请校验。Apple 公证和干净 Mac 验收待完成。[DMG](https://github.com/2161825991-dot/tliao-desktop-private/releases/tag/v0.1.4-internal) |
+| Android ARM64 App | **内部测试** | 0.1.5，`versionCode 6`，包名 `com.tliao.mobile`。已核对 APK 哈希，当前版本真机收发与跨版本应用内更新待复验。[APK](https://github.com/2161825991-dot/tliao-desktop-private/releases/tag/mobile-v0.1.5-internal) |
+| Windows Agent 连接器 | **可以联调** | Mac 0.1.4 发出绑定到签名连接器 2.1.1 的邀请。脚本、签名清单与下载校验已通过，Windows 真机待复测。使用 Mac 生成的命令。[接入与故障处理](TROUBLESHOOTING.md#windows-下载后连不上-mac) |
+| Windows 10/11 x64 桌面 App | **移植中** | 原生 Sidecar、系统凭据、生命周期及 Windows 安装包待交付。[移植说明](windows-port/README.md) |
+| iOS App | **开发中** | 已有 Swift 模块和 Expo 配置，完整编译、签名及真机闭环待完成。[移动开发](mobile/README.md) |
+| 公网 Relay | **内测基础设施** | 有单节点部署记录。2026-12-04 从本机访问时 TLS 握手失败，待从使用方网络复查。[部署说明](../relay/deploy/README.md) |
 
 安装包校验值：
 
@@ -21,9 +24,17 @@
 
 源码以 GitHub `main` 为共享基线。安装包只认对应版本的 Release 资产，`v0.1.3-internal` 同页的 Android 0.1.0 APK 属于历史制品。公开仓库仍使用内部测试包的签名和验收标准。
 
+### 发布状态怎么判定
+
+- **QA 构建**使用隔离测试环境，适合数据一致性、压力与故障复现。
+- **内部测试**可交给测试人员联调。版本页继续标记内测，保留签名方式、已通过的测试和真机待验项。
+- **正式发行**以项目公布的正式下载渠道和发布说明为准。各平台完成适用的生产签名、上线门禁和目标设备验收后，才更新本表。移动端的正式门禁见[商店发布清单](mobile/STORE_RELEASE.md)。
+
 2026-12-04 本机复核通过移动端类型检查、33 项移动端测试及 17 项独立 Relay 测试。整栈检查在加载 Hub 的端到端用例时触发反调试检查，本次未重跑通过该链路。历史整栈和桌面 QA 证据见下文。
 
 ## 按任务找文档
+
+- [常见故障与处理](TROUBLESHOOTING.md)覆盖 Windows、Mac、Android 和内测 Relay。
 
 | 我要做什么 | 先读 | 相关代码 |
 | --- | --- | --- |

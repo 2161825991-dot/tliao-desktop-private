@@ -40,6 +40,8 @@ https://github.com/2161825991-dot/agent-hub-bootstrap
 这里的 Windows 接入指 Windows 上的 Agent 连接到已经运行的 t聊 Hub。新建邀请后，展开
 “在 Windows 接入”，复制 PowerShell 命令到目标电脑运行，再回到桌面批准接入。
 
+按报错定位、网络检查命令和报障模板见[常见故障与处理](docs/TROUBLESHOOTING.md#windows-下载后连不上-mac)。
+
 - 邀请地址是 `localhost` 或 `127.0.0.1` 时，另外一台电脑无法使用。检查 Hub 是否已经开启远程 Agent 接入并拿到可信局域网或 Tailscale 地址，然后重新创建邀请。
 - 在 Windows PowerShell 执行 `Test-NetConnection <邀请里的主机地址> -Port <邀请里的端口>`。缺省端口是 8765。TCP 不通时检查 Hub 是否仍在运行、两台电脑是否共用可达网络，以及防火墙是否允许该私网连接。若邀请使用 Tailscale 地址，Windows 也需要能访问对应 Tailnet。
 - 出现 `t聊 bootstrap checksum mismatch` 或签名清单不一致时，先确认 Hub 安装包是否内置固定版本的连接器发布元数据。更换桌面安装包或连接目标后，从桌面重新生成邀请再试。

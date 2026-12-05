@@ -611,48 +611,24 @@ def detect_debugger() -> bool:
     检测是否被调试器附加。
 
     检测手段：
-    1. macOS: 检查 P_TRACED 标志
+    1. macOS: 读取系统报告的本进程 P_TRACED 标志
     2. Linux: 检查 /proc/self/status 中的 TracerPid
     3. 通用: 检查常见逆向工程环境变量
     """
     system = platform.system()
 
-    # macOS: sysctl 检查 P_TRACED
+    # Darwin ps reports the kernel process flags in hexadecimal.
+    # Only inspect this PID so unrelated applications cannot trigger a lock.
     if system == "Darwin":
         try:
-            import ctypes
-            import ctypes.util
-            libc = ctypes.CDLL(ctypes.util.find_library("c"))
-            
-            # kinfo_proc 结构体
-            class StructProc(ctypes.Structure):
-                _fields_ = [
-                    ("kp_proc", ctypes.c_uint32 * 50),  # 占位
-                ]
-            
-            # 简化的 sysctl 调用
-            mib = (ctypes.c_int * 4)(1, 14, 5, os.getpid())
-            info = StructProc()
-            size = ctypes.c_size_t(ctypes.sizeof(info))
-            
-            result = libc.sysctl(mib, 4, ctypes.byref(info), ctypes.byref(size), None, 0)
-            if result == 0:
-                # kp_proc.p_flag 中的 P_TRACED = 0x800
-                p_flag = info.kp_proc[8] if len(info.kp_proc) > 8 else 0
-                if p_flag & 0x800:
-                    return True
-        except Exception:
-            pass
-
-    # macOS: 备选方案 - 检查常见调试器进程
-    if system == "Darwin":
-        suspicious = ["lldb", "gdb", "frida", "dtrace", "Hopper", "IDA", "Ghidra", "radare2"]
-        try:
-            result = subprocess.run(["ps", "aux"], capture_output=True, text=True, timeout=3)
-            for name in suspicious:
-                if name.lower() in result.stdout.lower():
-                    return True
-        except Exception:
+            flags = subprocess.check_output(
+                ["/bin/ps", "-p", str(os.getpid()), "-o", "flags="],
+                text=True,
+                timeout=3,
+            )
+            if int(flags.strip(), 16) & 0x800:  # P_TRACED in <sys/proc.h>
+                return True
+        except (OSError, subprocess.SubprocessError, ValueError):
             pass
 
     # Linux: 检查 TracerPid

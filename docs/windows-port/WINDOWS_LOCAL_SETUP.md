@@ -6,6 +6,8 @@
 
 本分支提供 Windows 源码、构建脚本与本机邀请流程。发布状态以[实施状态](IMPLEMENTATION_STATUS.md)为准。未通过原生安装和真实 Agent 收发验收的包不列入 Windows 下载入口，源码 ZIP 也不是安装包。
 
+0.1.5 候选包已通过 [Windows Server 2022 自动化验收](https://github.com/2161825991-dot/tliao-desktop-private/actions/runs/47502538530)，只在该构建的临时产物里保留。它没有发布到 Releases，也不代表 Windows 10/11 里的真实 Agent 已经能收发。
+
 ## 安装后接入
 
 1. 启动 Windows t聊，等待本地 Hub 正常。先在同一电脑的 PowerShell 核对健康接口：

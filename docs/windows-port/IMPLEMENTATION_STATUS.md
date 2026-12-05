@@ -21,8 +21,7 @@ Current single-host setup and native acceptance criteria are in [Windows 单机�
 
 ## Verified locally on macOS
 
-- 2026-12-05: 79 Hub/protocol tests ran on macOS (75 passed, 4 skipped); frontend 10/10 passed and the production frontend build succeeded.
-- Frontend: 10 tests pass; TypeScript and production build pass.
+- 2026-12-05: 80 Hub/protocol tests ran on macOS (76 passed, 4 skipped); frontend 10/10 passed and the production frontend build succeeded.
 - Rust: 8 tests pass, including malformed proof encoding rejection.
 - Connector release signature and all release hashes verified for commit `d843ea8e50242af4c3e22f482f202a7564128d91`.
 - The single-host round-trip regression uses the desktop session and CSRF headers, a Windows local-only invite, and a signed Agent fixture over HTTP. It verifies delivery, ACK, and reply readback without invoking a real Agent CLI or Windows UI.
@@ -50,12 +49,25 @@ cd desktop
 npm run desktop:build:windows
 ```
 
-The Windows source branch includes the manual native build. The proposed Actions workflow stores the installer, SHA256SUMS and build manifest as a temporary artifact, not a Release. It requires workflow-write access to upload.
+The Windows source branch includes both the manual build and a GitHub Actions Windows Server 2022 x64 build. The workflow stores a successful build and its hashes as a temporary artifact, not a Release.
+
+## Windows CI work log
+
+- [47500958808](https://github.com/2161825991-dot/tliao-desktop-private/actions/runs/47500958808): exposed a missing Windows-only Colorama dependency. Pinned the dependency and its hashes.
+- [47501078104](https://github.com/2161825991-dot/tliao-desktop-private/actions/runs/47501078104): compiled the sidecar; Windows exposed SQLite handles that were held past the transaction. Made handle cleanup deterministic.
+- [47501786764](https://github.com/2161825991-dot/tliao-desktop-private/actions/runs/47501786764): reproduced a launcher crash on a Western Windows code page. Fixed the packaged Hub's stream encoding.
+- [47501980359](https://github.com/2161825991-dot/tliao-desktop-private/actions/runs/47501980359): sidecar and protocol passed; packaged supervisor test exposed a busy pipe when the Hub changed its handle mode.
+- [47502538530](https://github.com/2161825991-dot/tliao-desktop-private/actions/runs/47502538530): **passed** on Windows Server 2022 x64 (build 20348). 76 Hub/protocol tests ran (71 passed, 5 skipped); 9 native tests passed. The installer was installed under a Unicode path; runtime hashes, Hub startup, forced-exit child cleanup, restart, uninstall, and data retention all passed. The test used a signed Agent fixture, not a real Agent CLI.
+
+Candidate: `tliao-windows-0.1.5-internal-x64-setup.exe` (19,063,830 bytes, unsigned), built from `08176a78ca736f4ad3623ee447ee027954bf1aa8`. The downloaded file was independently matched to the workflow's SHA-256:
+
+```text
+b20c813b156b407c7bfa709449912f8568129db799b02cb5b314ed61d2c78e46
+```
 
 ## Unverified / blocked
 
-- First Windows CI run is blocked by the GitHub CLI token lacking `workflow` scope.
-- No successful Windows installer has been produced yet.
+- A Windows installer is not a released download until the target Windows 10/11 and real-Agent tests in the single-host guide are complete.
 - Windows 10/11 physical-device installation, SmartScreen behavior, tray interaction, sleep/wake, real Agent and Android-to-Windows round trips remain unverified.
 - No Authenticode certificate is configured. Deliverables must be labeled unsigned internal test packages.
 - Long-duration stability, upgrade from a future Windows version, rollback and a formal update channel remain out of scope for this first build.

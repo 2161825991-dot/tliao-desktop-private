@@ -47,7 +47,14 @@
 
 ## 接手人如何构建和交付
 
-从本仓库的 **`windows/x64-shell`** 分支构建。使用原生 Windows x64、Python 3.12 x64、Node.js 22、Rust MSVC、Visual Studio C++ 构建工具和 WebView2。下面命令从该仓库根目录执行：
+从本仓库的 **`windows/x64-shell`** 分支构建。使用原生 Windows x64、Python 3.12 x64、Node.js 22、Rust MSVC、Visual Studio C++ 构建工具和 WebView2。首次构建先克隆源码：
+
+```powershell
+git clone --branch windows/x64-shell --single-branch https://github.com/2161825991-dot/tliao-desktop-private.git tliao-windows
+Set-Location tliao-windows
+```
+
+已有该分支的源码时，进入仓库根目录。以下命令同样在仓库根目录执行：
 
 ```powershell
 git branch --show-current

@@ -41,10 +41,9 @@ py -0p
 从 GitHub 主仓库克隆：
 
 ```powershell
-git clone https://github.com/2161825991-dot/tliao-desktop-private.git
+git clone --branch windows/x64-shell --single-branch https://github.com/2161825991-dot/tliao-desktop-private.git
 Set-Location tliao-desktop-private
-git switch -c windows/x64-shell
-git status
+git status --short --branch
 ```
 
 提交前检查源码之外的本机资料。凭据、真实配置、数据库、日志和用户数据不得进入 Git 或安装包。
@@ -59,7 +58,7 @@ git status
 
 ```powershell
 py -3.12 -m venv build\runtime-venv
-.\build\runtime-venv\Scripts\python.exe -m pip install -r requirements-build.lock
+.\build\runtime-venv\Scripts\python.exe -m pip install --require-hashes -r requirements-build-windows.lock
 .\build\runtime-venv\Scripts\python.exe -m unittest discover -s tests -q
 ```
 
@@ -90,7 +89,7 @@ cargo check --manifest-path desktop\src-tauri\Cargo.toml
 新增Windows构建脚本后，目标调用形式应简洁且可重复：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\desktop\scripts\build-windows-sidecar.ps1
+pwsh -File .\desktop\scripts\build-windows-sidecar.ps1
 ```
 
 构建完成必须得到：

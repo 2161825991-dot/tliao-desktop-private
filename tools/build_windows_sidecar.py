@@ -47,7 +47,9 @@ def main():
             "AGENT_HUB_BACKUP_SECRET_PATH": str(smoke / "backup.secret"),
             "AGENT_HUB_BACKUP_DIR": str(smoke / "backups"),
             "AGENT_HUB_RELAY_ENABLED": "0",
-            "PYTHONUTF8": "1",
+            # Exercise a redirected Western-code-page parent environment.
+            "PYTHONUTF8": "0",
+            "PYTHONIOENCODING": "cp1252",
         }
         version = subprocess.run(
             [str(output / "AgentHubServer.exe"), "--version"], cwd=smoke,

@@ -30,6 +30,14 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlparse
 from urllib.request import Request, urlopen
 
+# PyInstaller may initialize redirected Windows streams with the system code
+# page even when PYTHONUTF8 is set. Chinese startup logs must never abort Hub
+# startup before it can authenticate with the shell. Bootstrap stdin is bytes.
+if os.name == "nt":
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+
 os.umask(0o077)
 
 

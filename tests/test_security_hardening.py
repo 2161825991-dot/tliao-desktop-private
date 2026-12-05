@@ -115,6 +115,67 @@ class SecurityHardeningTest(unittest.TestCase):
         )
         self.assertIn("agents", status)
 
+    def test_unavailable_agent_listener_keeps_local_hub_healthy(self):
+        try:
+            busy = socket.create_server(("::1", 0), family=socket.AF_INET6)
+        except OSError as exc:
+            self.skipTest(f"IPv6 loopback unavailable: {exc}")
+        with busy, tempfile.TemporaryDirectory(prefix="agenthub-private-bind-") as directory:
+            root = Path(directory)
+            port = free_port()
+            token_file = root / "admin.token"
+            env = {
+                **os.environ,
+                "AGENT_HUB_DB_PATH": str(root / "hub.db"),
+                "AGENT_HUB_TOKEN_PATH": str(token_file),
+                "AGENT_HUB_DEVICE_SECRET_PATH": str(root / "device.secret"),
+                "AGENT_HUB_BACKUP_SECRET_PATH": str(root / "backup.secret"),
+                "AGENT_HUB_BACKUP_DIR": str(root / "backups"),
+                "AGENT_HUB_RELAY_ENABLED": "0",
+            }
+            process = subprocess.Popen(
+                [
+                    sys.executable, str(ROOT / "server.py"), "--host", "127.0.0.1",
+                    "--port", str(port), "--agent-host", "::1",
+                    "--agent-port", str(busy.getsockname()[1]), "--runtime", "asgi",
+                ],
+                cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            )
+            base = f"http://127.0.0.1:{port}"
+            local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            try:
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline and process.poll() is None:
+                    try:
+                        with local.open(f"{base}/healthz", timeout=0.5) as response:
+                            self.assertTrue(json.load(response)["ok"])
+                        break
+                    except OSError:
+                        time.sleep(0.05)
+                else:
+                    self.fail("Local Hub did not start with a busy optional listener")
+                with self.assertRaises(urllib.error.HTTPError) as denied:
+                    local.open(f"{base}/status", timeout=2)
+                self.assertEqual(denied.exception.code, 401)
+                denied.exception.close()
+                request = urllib.request.Request(
+                    f"{base}/api/security/summary",
+                    headers={"Authorization": f"Bearer {token_file.read_text().strip()}"},
+                )
+                with local.open(request, timeout=2) as response:
+                    network = json.load(response)["network"]
+                self.assertEqual(network["admin_bind"], f"127.0.0.1:{port}")
+                self.assertFalse(network["agent_plane_enabled"])
+                self.assertIsNone(network["agent_bind"])
+            finally:
+                process.terminate()
+                try:
+                    output, _ = process.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    output, _ = process.communicate(timeout=5)
+            self.assertIn("保留本机服务", output)
+
     def test_mcp_hub_url_rejects_unsafe_protocols_and_authorities(self):
         self.assertEqual(normalize_hub_base_url("HTTPS://example.test:443/"), "https://example.test:443")
         for value in (

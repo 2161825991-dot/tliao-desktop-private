@@ -1204,7 +1204,17 @@ mod tests {
             Ok(())
         })();
         supervisor.stop_owned();
+        let diagnostic = outcome.as_ref().err().map(|error| {
+            let log_path = supervisor.paths.log_dir.join("hub-sidecar.log");
+            let tail = fs::read_to_string(log_path)
+                .unwrap_or_else(|err| format!("No sidecar log available: {err}"));
+            let mut lines: Vec<&str> = tail.lines().rev().take(24).collect();
+            lines.reverse();
+            format!("{error}\nPackaged QA sidecar log:\n{}", lines.join("\n"))
+        });
         let _ = fs::remove_dir_all(directory);
-        outcome.unwrap();
+        if let Some(error) = diagnostic {
+            panic!("{error}");
+        }
     }
 }

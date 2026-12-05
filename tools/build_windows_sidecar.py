@@ -1,4 +1,5 @@
 """Build a native x64 sidecar from locked dependencies and verify its contents."""
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -36,6 +37,24 @@ def main():
     for name in archive.toc:
         if Path(name).suffix.lower() in forbidden:
             raise RuntimeError(f"Forbidden archive file: {name}")
+    with TemporaryDirectory(prefix="tliao-version-check-") as folder:
+        smoke = Path(folder)
+        env = {
+            **os.environ,
+            "AGENT_HUB_DB_PATH": str(smoke / "hub.db"),
+            "AGENT_HUB_TOKEN_PATH": str(smoke / "admin.token"),
+            "AGENT_HUB_DEVICE_SECRET_PATH": str(smoke / "device.secret"),
+            "AGENT_HUB_BACKUP_SECRET_PATH": str(smoke / "backup.secret"),
+            "AGENT_HUB_BACKUP_DIR": str(smoke / "backups"),
+            "AGENT_HUB_RELAY_ENABLED": "0",
+            "PYTHONUTF8": "1",
+        }
+        version = subprocess.run(
+            [str(output / "AgentHubServer.exe"), "--version"], cwd=smoke,
+            env=env, capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+        if version.returncode or version.stdout.strip() != "t聊 2.0.0":
+            raise RuntimeError(f"Packaged sidecar version probe failed:\n{version.stderr}")
     print(f"Windows sidecar built; {len(archive.toc)} archive entries checked")
 
 

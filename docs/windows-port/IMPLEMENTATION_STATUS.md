@@ -1,6 +1,6 @@
-# Windows x64 internal build status — 2026-09-07
+# Windows x64 acceptance status — 2026-12-05
 
-Branch: `windows/x64-shell`. Shell version: `0.1.4`.
+Branch: `windows/x64-shell`. Candidate shell version: `0.1.5`. No Windows download has passed the release gate.
 
 Current single-host setup and native acceptance criteria are in [Windows 单机配置与验收](WINDOWS_LOCAL_SETUP.md). The notes below retain the Windows port history.
 
@@ -21,10 +21,11 @@ Current single-host setup and native acceptance criteria are in [Windows 单机�
 
 ## Verified locally on macOS
 
-- Hub: 79 tests pass, 4 pre-existing migration tests skip because no old user database is available.
+- 2026-12-05: 79 Hub/protocol tests ran on macOS (75 passed, 4 skipped); frontend 10/10 passed and the production frontend build succeeded.
 - Frontend: 10 tests pass; TypeScript and production build pass.
 - Rust: 8 tests pass, including malformed proof encoding rejection.
 - Connector release signature and all release hashes verified for commit `d843ea8e50242af4c3e22f482f202a7564128d91`.
+- The single-host round-trip regression uses the desktop session and CSRF headers, a Windows local-only invite, and a signed Agent fixture over HTTP. It verifies delivery, ACK, and reply readback without invoking a real Agent CLI or Windows UI.
 
 Rust tests on a Mac without a packaged macOS runtime use:
 
@@ -49,7 +50,7 @@ cd desktop
 npm run desktop:build:windows
 ```
 
-The published Windows source branch includes the manual native build. The optional Actions workflow is maintained locally and has not been uploaded. Build and verify on native Windows using the linked setup guide.
+The Windows source branch includes the manual native build. The proposed Actions workflow stores the installer, SHA256SUMS and build manifest as a temporary artifact, not a Release. It requires workflow-write access to upload.
 
 ## Unverified / blocked
 

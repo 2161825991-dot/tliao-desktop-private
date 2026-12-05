@@ -4,7 +4,7 @@
 
 ## 当前可用内容
 
-本分支提供 Windows 源码、构建脚本与本机邀请流程。Windows 原生安装和真实 Agent 收发仍待实测。源码 ZIP 是开发输入，用户下载只使用项目明确公布的 Windows 最终安装包。
+本分支提供 Windows 源码、构建脚本与本机邀请流程。发布状态以[实施状态](IMPLEMENTATION_STATUS.md)为准。未通过原生安装和真实 Agent 收发验收的包不列入 Windows 下载入口，源码 ZIP 也不是安装包。
 
 ## 安装后接入
 
@@ -15,7 +15,7 @@
    ```
 
    响应应包含 `ok: true`、`hub: agent-hub-local`。若此步失败，先处理桌面 Hub 启动问题。
-2. 在当前 Windows 用户下安装并登录所选 Agent 的 CLI（OpenClaw、Codex、Claude Code 或 Hermes）。Node 或 Python 依赖以该 CLI 和邀请脚本的提示为准。
+2. 在当前 Windows 用户下安装并登录所选 Agent 的 CLI（OpenClaw、Codex、Claude Code 或 Hermes）。例如选 Codex 时，在同一个 PowerShell 运行 `Get-Command codex` 和 `codex --version`；两条命令都成功后，先确认 Codex 在这台电脑上能独立回复。Node 或 Python 依赖以所选 CLI 和邀请脚本的提示为准。
 3. 在 Windows t聊 点击 **Agent 管理 → 添加 Agent**，选择 CLI 对应类型。“Agent 运行位置”保持 **这台电脑（本机）**。
 4. 点击 **生成邀请 → 在 Windows 接入 → 复制 Windows 命令**。在同一台电脑的 PowerShell 运行整条命令。首次引导需要能访问 GitHub 的已签名脚本。
 5. 回到 Windows t聊 批准连接。Agent 完成验证并显示在线后，发一条测试消息，确认收到回复。
@@ -29,6 +29,7 @@
 | Agent 类型 | 与本机已安装的 CLI 一致 |
 | Agent ID、设备凭据 | 由 Hub 在认领时生成或返回，随后由安装脚本写入 |
 | 远程 Agent 开关 | 单机使用可保持关闭 |
+| t聊 日志目录 | `%LOCALAPPDATA%\com.tliao.desktop\t聊\logs` |
 | 连接器配置与日志 | `%USERPROFILE%\.agent-hub\<AgentId>\agenthub.json` 与 `connector-error.log`，打开文件仅用于本机定位 |
 
 正常安装无需手填地址、ID 或凭据。若已安装的旧连接器仍指向旧 Mac 或局域网地址，先保留原配置与历史，再从当前 Windows Hub 生成本机邀请。由本机邀请接入过的 Agent 使用“重新配对”时保留本机连接范围。
@@ -37,7 +38,7 @@
 
 | 首个失败点 | 处理方式 |
 | --- | --- |
-| `/healthz` 失败 | 在桌面状态卡打开日志，找 `hub-sidecar.log` 的首条错误。端口冲突时核对占用的程序，保留数据库与凭据。 |
+| `/healthz` 失败 | 在桌面状态卡打开日志，找 `hub-sidecar.log` 的首条错误；用 `Get-NetTCPConnection -LocalPort 8765 -State Listen` 查看端口和占用 PID。不要关闭不认识的进程，不要删除数据库或凭据。 |
 | GitHub 下载成功，邀请打不开 | 先核对命令来自这台电脑刚生成的“本机”邀请，再检查 `/healthz`。其他电脑执行这条命令时，`127.0.0.1` 会指向那台电脑自身。 |
 | 脚本或签名校验失败 | 停止执行，核对安装包来源与版本，重新生成邀请。向维护人员提供校验错误首行。 |
 | 请求已提交但离线 | 先在 t聊 批准。批准后查看 `connector-error.log`，确认 CLI 在同一 Windows 用户下能启动并已登录。 |
@@ -67,4 +68,9 @@ npm --prefix desktop run desktop:build:windows
 
 NSIS 安装包位于 `desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`。构建会校验并固定连接器发布的 Git 提交与签名清单。下载脚本和 Hub 内置校验值属于同一个发布。
 
-验收时保持远程 Agent 开关关闭，并完成安装、Hub 健康、生成本机邀请、批准、真实 Agent 收发和重启后的重新联机。记录提交、安装包 SHA-256、Windows 版本和验收结果。通过后，GitHub Windows 下载入口只挂一个当前验收通过的 x64 安装包与本说明，SHA-256 写入发布说明。中间构建留在本机或 CI，未签名包按内测标注。
+### 最终验收与发布
+
+1. 在 Windows 10/11 x64 的测试账户安装同一个候选安装包，记录 Windows 版本、安装包 SHA-256（`Get-FileHash -Algorithm SHA256 <安装包路径>`）和源码提交。保持“允许其他电脑的 Agent 连接”关闭。
+2. 按上面的安装步骤完成本机邀请、批准和验证。在 t聊 向 Agent 发送带本次唯一短语的消息，确认同一会话显示真实 CLI 的回复及短语。不要用预设回复、测试 API 或在线状态代替这一步。
+3. 彻底退出并重新启动 t聊，确认原会话和回复还在；等 Agent 重新在线后，再发送一条不同短语，确认再次收到回复且第一条没有重复。记录 Agent 类型与 CLI 版本、首轮和重启后两次结果。截图或日志不得包含邀请、账号凭据和真实用户聊天。
+4. 只有上面通过才发布。GitHub Windows 下载入口只指向一个当前验收的 x64 安装包；配置和排障指向本页，SHA-256 放在发布正文，不再拆成下载件。先核对新资产能下载且 SHA-256 匹配，再处理已确认的旧 **Windows 桌面**下载入口；保留 Mac、Android、连接器及 Git 历史。无 Authenticode 的版本仍须标记未签名内测，不称为正式签名发行。

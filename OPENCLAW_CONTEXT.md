@@ -1,5 +1,12 @@
 # t聊当前上下文
 
+## 2026-12-05 Windows 单机交付检查点
+
+- 目标：同一台 Windows 10/11 x64 的 t聊 与真实 Agent 在 `127.0.0.1:8765` 双向收发；不使用手机二维码、远程 Agent 开关或 Relay。用测试账号，不触碰已有聊天和连接器配置。
+- 门禁：原生安装包、真实 Agent 上线、首轮与重启后的回复、包 SHA-256；通过后仅发布一个 Windows 安装包。未签名只标内测。Mac 和 Android 发布不动。
+- 证据：Windows 0.1.5 候选同步了共享修复，macOS 上的签名协议回归通过，不是 Windows 或真实 Agent 验收。配置与排障入口：[Windows 单机配置与验收](docs/windows-port/WINDOWS_LOCAL_SETUP.md)。
+- 下一步：启动 GitHub Windows 构建作业（需 workflow 写权限），下载候选包；再用有登录 Agent 的 Windows 测试环境走界面验收，按发布门禁决定是否公开。
+
 更新时间：2026-07-27
 
 ## 当前开发任务

@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
+import base64
+import hashlib
 import json
 import os
+import secrets
 import shutil
 import socket
 import sqlite3
@@ -13,6 +16,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -127,6 +132,100 @@ class ProductizationApiTest(unittest.TestCase):
             "room_id": approved["joined_room"],
             "installation_id": installation_id or f"install-{agent_id}",
         }
+
+    def test_windows_loopback_round_trip_with_signed_protocol_fixture(self):
+        # Exercise the desktop APIs and signed Agent protocol over HTTP; the
+        # response fixture is not a real CLI/model or Windows UI acceptance.
+        session = self.api("POST", "/api/session/bootstrap", {}, expected=201)
+        key = Ed25519PrivateKey.generate()
+        public = key.public_key().public_bytes_raw()
+        key_id = f"ed25519-{hashlib.sha256(public).hexdigest()[:24]}"
+        agent_id = "windows-loopback-fixture"
+        agent_path = f"/agent/v1/agents/{agent_id}"
+        local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+        def encode(value):
+            return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+        def request(method, path, body=None, *, auth="admin", expected=200):
+            payload = json.dumps(body).encode() if body is not None else b""
+            headers = {"Content-Type": "application/json"}
+            if auth == "admin":
+                headers.update({
+                    "Authorization": f"Session {session['session_token']}",
+                    "X-CSRF-Token": session["csrf_token"],
+                    "Origin": "http://tauri.localhost",
+                })
+            elif auth in {"agent", "enrollment"}:
+                headers["Authorization"] = f"Bearer {claim['token']}"
+                if auth == "agent":
+                    timestamp = str(int(time.time()))
+                    nonce = encode(secrets.token_bytes(18))
+                    digest = hashlib.sha256(payload).hexdigest()
+                    canonical = "\n".join([method, path, timestamp, nonce, digest]).encode()
+                    headers.update({
+                        "X-AgentHub-Key-Id": key_id,
+                        "X-AgentHub-Timestamp": timestamp,
+                        "X-AgentHub-Nonce": nonce,
+                        "X-AgentHub-Content-SHA256": digest,
+                        "X-AgentHub-Signature": encode(key.sign(canonical)),
+                    })
+            http = urllib.request.Request(
+                f"{self.base_url}{path}", data=payload if body is not None else None,
+                method=method, headers=headers,
+            )
+            try:
+                reply = local.open(http, timeout=5)
+            except urllib.error.HTTPError as exc:
+                reply = exc
+            with reply:
+                decoded = json.load(reply)
+                self.assertEqual(reply.status, expected, decoded.get("error", path))
+                return decoded
+
+        invite = request("POST", "/admin/v1/invites", {
+            "agent_kind": "codex", "platform": "windows", "connection_scope": "local",
+        }, expected=201)["invite"]
+        self.assertEqual(invite["hub_url_candidates"], [self.base_url])
+        claim = request("POST", urlsplit(invite["invite_url"]).path + "/claim", {
+            "agent_id": agent_id, "agent_kind": "codex",
+            "installation_id": "windows-loopback-test", "platform": "windows",
+        }, auth=None, expected=201)
+        self.assertEqual(claim["hub_url"], self.base_url)
+        self.assertEqual(claim["hub_urls"], self.base_url)
+        request("POST", agent_path + "/device-key", {
+            "key_id": key_id, "public_key": encode(public),
+        }, auth="enrollment")
+        approved = request("POST", f"/admin/v1/invites/{invite['id']}/approve", {})
+        room_id = approved["joined_room"]
+        inbox = request("GET", agent_path + "/inbox", auth="agent")["messages"]
+        verify = next(message for message in inbox if message["type"] == "agent.verify")
+        result = request("POST", agent_path + "/verification-result", {
+            "message_id": verify["message_id"], "output": "AGENTHUB_READY", "success": True,
+        }, auth="agent")
+        self.assertTrue(result["ready"])
+        chat = f"/admin/v1/chat/{room_id}"
+        sent = request("POST", chat + "/send", {
+            "sender": "user", "content": "Windows 本机连通性检查",
+            "client_message_id": "windows-loopback-fixture-send",
+        }, expected=201)["messages"]
+        inbox = request("GET", agent_path + "/inbox", auth="agent")["messages"]
+        received = next(message for message in inbox if message["message_id"] == sent["message_id"])
+        self.assertEqual(received["content"], "Windows 本机连通性检查")
+        reply = "Windows 本机已收到消息（协议测试）"
+        request("POST", "/agent/v1/messages", {
+            "task_id": room_id, "from": agent_id, "to": "user", "type": "task.result",
+            "content": reply, "reply_to": sent["message_id"],
+            "client_message_id": "windows-loopback-fixture-reply",
+        }, auth="agent", expected=201)
+        request("POST", f"/agent/v1/messages/{sent['message_id']}/ack", {
+            "agent_id": agent_id,
+        }, auth="agent")
+        messages = request("GET", chat + "/messages")["messages"]
+        matching = [message for message in messages if message["content"] == reply]
+        self.assertEqual(len(matching), 1)
+        self.assertEqual(matching[0]["sender"], agent_id)
+        self.assertEqual(matching[0]["reply_to"], sent["message_id"])
 
     def test_00_legacy_connector_result_completes_verification(self):
         agent_id = "legacy-verification-agent"

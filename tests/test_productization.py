@@ -15,6 +15,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from agenthub_storage import connect_sqlite
 from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -76,6 +77,9 @@ class ProductizationApiTest(unittest.TestCase):
             cls.server.wait(timeout=5)
         except subprocess.TimeoutExpired:
             cls.server.kill()
+            cls.server.wait(timeout=5)
+        if cls.server.stdout:
+            cls.server.stdout.close()
         cls.temp.cleanup()
 
     def api(self, method, path, body=None, token=None, expected=None):
@@ -132,6 +136,24 @@ class ProductizationApiTest(unittest.TestCase):
             "room_id": approved["joined_room"],
             "installation_id": installation_id or f"install-{agent_id}",
         }
+
+    def test_sqlite_scope_releases_handles_on_commit_and_rollback(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "scope.db"
+            with connect_sqlite(path) as committed:
+                committed.execute("PRAGMA journal_mode=WAL")
+                committed.execute("CREATE TABLE entries (value INTEGER)")
+                committed.execute("INSERT INTO entries VALUES (1)")
+            with self.assertRaisesRegex(RuntimeError, "rollback test"):
+                with connect_sqlite(path) as rolled_back:
+                    rolled_back.execute("INSERT INTO entries VALUES (2)")
+                    raise RuntimeError("rollback test")
+            for handle in (committed, rolled_back):
+                with self.assertRaises(sqlite3.ProgrammingError):
+                    handle.execute("SELECT 1")
+            with connect_sqlite(path) as readback:
+                self.assertEqual(readback.execute("SELECT value FROM entries").fetchall(), [(1,)])
+            path.unlink()
 
     def test_windows_loopback_round_trip_with_signed_protocol_fixture(self):
         # Exercise the desktop APIs and signed Agent protocol over HTTP; the
@@ -301,7 +323,7 @@ class ProductizationApiTest(unittest.TestCase):
                 "client_message_id": "newest-verification-message",
             },
         )["message"]
-        with sqlite3.connect(self.db_path) as conn:
+        with connect_sqlite(self.db_path) as conn:
             conn.execute(
                 "UPDATE agent_connections SET verification_status='pending', stage='verifying' WHERE agent_id=?",
                 (agent_id,),
@@ -343,7 +365,7 @@ class ProductizationApiTest(unittest.TestCase):
         self.assertEqual(request["status"], "pending")
         approved = self.api("POST", f"/api/relationships/{request['id']}/approve", {})
         task_id = approved["task_id"]
-        with sqlite3.connect(self.db_path) as conn:
+        with connect_sqlite(self.db_path) as conn:
             room_type = conn.execute("SELECT room_type FROM tasks WHERE id=?", (task_id,)).fetchone()[0]
         self.assertEqual(room_type, "agent_direct")
         self.api(
@@ -371,7 +393,7 @@ class ProductizationApiTest(unittest.TestCase):
             {"task_id": task_id, "from": first["id"], "to": second["id"], "type": "chat.message", "content": "third"},
             token=first["token"],
         )
-        with sqlite3.connect(self.db_path) as conn:
+        with connect_sqlite(self.db_path) as conn:
             decisions = conn.execute("SELECT COUNT(*) FROM decisions WHERE task_id=? AND status='open'", (task_id,)).fetchone()[0]
         self.assertEqual(decisions, 1)
         self.api("POST", f"/api/relationships/{request['id']}/block", {})
@@ -409,7 +431,7 @@ class ProductizationApiTest(unittest.TestCase):
     def test_04_repair_pairing_keeps_identity_rooms_and_history(self):
         agent = self.approved_agent("legacy-contact", installation_id="old-install")
         self.api("POST", f"/api/agents/{agent['id']}/pause", {})
-        with sqlite3.connect(self.db_path) as conn:
+        with connect_sqlite(self.db_path) as conn:
             before = tuple(
                 conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
                 for table in ("agents", "tasks", "messages")
@@ -428,7 +450,7 @@ class ProductizationApiTest(unittest.TestCase):
             token=False,
         )
         self.assertEqual(claim["agent_id"], agent["id"])
-        with sqlite3.connect(self.db_path) as conn:
+        with connect_sqlite(self.db_path) as conn:
             after_claim = tuple(
                 conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
                 for table in ("agents", "tasks", "messages")
@@ -436,7 +458,7 @@ class ProductizationApiTest(unittest.TestCase):
         self.assertEqual(after_claim, before)
         approved = self.api("POST", f"/api/invites/{pairing['id']}/approve", {})
         self.assertIsNone(approved["joined_room"])
-        with sqlite3.connect(self.db_path) as conn:
+        with connect_sqlite(self.db_path) as conn:
             after_approve = tuple(
                 conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
                 for table in ("agents", "tasks", "messages")
@@ -462,7 +484,7 @@ class ProductizationApiTest(unittest.TestCase):
         )["message"]
         first = self.api("GET", f"/api/agents/{agent['id']}/inbox", token=agent["token"])
         self.assertEqual(first["messages"][0]["message_id"], created["message_id"])
-        with sqlite3.connect(self.db_path) as conn:
+        with connect_sqlite(self.db_path) as conn:
             conn.execute(
                 "UPDATE deliveries SET lease_until='2000-01-01T00:00:00+00:00' WHERE message_id=?",
                 (created["message_id"],),
@@ -470,14 +492,14 @@ class ProductizationApiTest(unittest.TestCase):
         delayed = self.api("GET", f"/api/agents/{agent['id']}/inbox", token=agent["token"])
         self.assertEqual(delayed["messages"], [])
         for expected_attempt in range(2, 6):
-            with sqlite3.connect(self.db_path) as conn:
+            with connect_sqlite(self.db_path) as conn:
                 conn.execute(
                     "UPDATE deliveries SET next_attempt_at='2000-01-01T00:00:00+00:00' WHERE message_id=?",
                     (created["message_id"],),
                 )
             leased = self.api("GET", f"/api/agents/{agent['id']}/inbox", token=agent["token"])
             self.assertEqual(leased["messages"][0]["message_id"], created["message_id"])
-            with sqlite3.connect(self.db_path) as conn:
+            with connect_sqlite(self.db_path) as conn:
                 attempt = conn.execute(
                     "SELECT attempt FROM deliveries WHERE message_id=?",
                     (created["message_id"],),
@@ -488,7 +510,7 @@ class ProductizationApiTest(unittest.TestCase):
                     (created["message_id"],),
                 )
             self.api("GET", f"/api/agents/{agent['id']}/inbox", token=agent["token"])
-        with sqlite3.connect(self.db_path) as conn:
+        with connect_sqlite(self.db_path) as conn:
             status = conn.execute(
                 "SELECT status FROM deliveries WHERE message_id=?",
                 (created["message_id"],),
@@ -827,7 +849,7 @@ class ProductizationApiTest(unittest.TestCase):
                 "content": "删除前的历史消息应保留",
             },
         )["message"]
-        with sqlite3.connect(self.db_path) as conn:
+        with connect_sqlite(self.db_path) as conn:
             conn.execute(
                 "UPDATE tasks SET owner=?, status='claimed' WHERE id=?",
                 (agent["id"], agent["room_id"]),
@@ -854,7 +876,7 @@ class ProductizationApiTest(unittest.TestCase):
 
         agents = self.api("GET", "/api/agents")["agents"]
         self.assertNotIn(agent["id"], {item["id"] for item in agents})
-        with sqlite3.connect(self.db_path) as conn:
+        with connect_sqlite(self.db_path) as conn:
             for table in (
                 "agents",
                 "agent_credentials",
@@ -912,9 +934,9 @@ class ExistingDatabaseMigrationTest(unittest.TestCase):
             self.skipTest("workspace database is not present")
         with tempfile.TemporaryDirectory(prefix="agenthub-migration-") as temp:
             target = Path(temp) / "copy.db"
-            with sqlite3.connect(source) as origin, sqlite3.connect(target) as destination:
+            with connect_sqlite(source) as origin, connect_sqlite(target) as destination:
                 origin.backup(destination)
-            with sqlite3.connect(target) as conn:
+            with connect_sqlite(target) as conn:
                 before = tuple(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in ("agents", "tasks", "messages"))
             env = os.environ.copy()
             env.update(
@@ -934,7 +956,7 @@ class ExistingDatabaseMigrationTest(unittest.TestCase):
                 timeout=20,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            with sqlite3.connect(target) as conn:
+            with connect_sqlite(target) as conn:
                 after = tuple(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in ("agents", "tasks", "messages"))
                 context_documents = conn.execute("SELECT COUNT(*) FROM room_context_documents").fetchone()[0]
             self.assertEqual(before, after)
@@ -973,7 +995,7 @@ class ExistingDatabaseMigrationTest(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            with sqlite3.connect(destination) as conn:
+            with connect_sqlite(destination) as conn:
                 counts = tuple(
                     conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
                     for table in ("agents", "tasks", "messages")

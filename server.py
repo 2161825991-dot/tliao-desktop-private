@@ -70,6 +70,7 @@ DESKTOP_BOOTSTRAP = _read_desktop_bootstrap()
 DESKTOP_STOP_REQUESTED = threading.Event()
 
 
+from agenthub_storage import connect_sqlite
 from agenthub_security import (
     ADMIN_COOKIE_NAME,
     ADMIN_SESSIONS,
@@ -971,12 +972,16 @@ def invite_payload_with_connection(conn, row, port, include_secret=False, token=
 
 
 def db():
-    conn = sqlite3.connect(DB_PATH, timeout=30)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.execute("PRAGMA synchronous=NORMAL")
-    conn.execute("PRAGMA busy_timeout=30000")
+    conn = connect_sqlite(DB_PATH, timeout=30)
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA busy_timeout=30000")
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 
@@ -1075,8 +1080,8 @@ def sqlite_snapshot_bytes():
     BACKUP_DIR.chmod(0o700)
     temporary = BACKUP_DIR / f".snapshot-{os.getpid()}-{secrets.token_hex(4)}.db"
     try:
-        with sqlite3.connect(DB_PATH, timeout=30) as source:
-            with sqlite3.connect(temporary) as destination:
+        with connect_sqlite(DB_PATH, timeout=30) as source:
+            with connect_sqlite(temporary) as destination:
                 source.backup(destination)
                 integrity = destination.execute("PRAGMA integrity_check").fetchone()[0]
                 if integrity != "ok":
@@ -1091,7 +1096,7 @@ def verify_encrypted_backup(path):
     temporary = BACKUP_DIR / f".restore-check-{os.getpid()}-{secrets.token_hex(4)}.db"
     try:
         write_private_file(temporary, plaintext)
-        with sqlite3.connect(temporary) as restored:
+        with connect_sqlite(temporary) as restored:
             return restored.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     finally:
         remove_sqlite_artifacts(temporary)
@@ -1305,9 +1310,9 @@ def migrate_legacy_data(source):
     snapshot = backup_dir / "legacy-agent_hub.db"
     importing = DB_PATH.with_suffix(DB_PATH.suffix + ".importing")
     try:
-        with sqlite3.connect(f"file:{source_db}?mode=rw", uri=True, timeout=30) as origin:
+        with connect_sqlite(source_db.as_uri() + "?mode=rw", uri=True, timeout=30) as origin:
             origin.execute("PRAGMA query_only=ON")
-            with sqlite3.connect(snapshot) as backup:
+            with connect_sqlite(snapshot) as backup:
                 origin.backup(backup)
                 integrity = backup.execute("PRAGMA integrity_check").fetchone()[0]
                 if integrity != "ok":

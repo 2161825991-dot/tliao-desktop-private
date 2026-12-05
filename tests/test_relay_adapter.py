@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from agenthub_storage import connect_sqlite
 
 import agenthub_relay
 import agenthub_relay_transport
@@ -71,7 +72,7 @@ class RelayAdapterTest(unittest.TestCase):
         self.temp.cleanup()
 
     def connection(self):
-        connection = sqlite3.connect(self.db_path)
+        connection = connect_sqlite(self.db_path)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys=ON")
         return connection

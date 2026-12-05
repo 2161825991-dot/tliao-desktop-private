@@ -5,7 +5,6 @@ import json
 import os
 import secrets
 import socket
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -16,6 +15,7 @@ import urllib.error
 import urllib.request
 from http.cookies import SimpleCookie
 from pathlib import Path
+from agenthub_storage import connect_sqlite
 from urllib.parse import urlsplit
 
 from agenthub_security import AuthenticationFailureGuard, RateLimitError
@@ -199,6 +199,10 @@ class SecurityHardeningTest(unittest.TestCase):
 
     def test_startup_creates_private_encrypted_backup_and_restore_marker(self):
         backup_dir = self.root / "Encrypted Backups"
+        marker = backup_dir / ".last-restore-verification"
+        deadline = time.monotonic() + 5
+        while not marker.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
         backups = list(backup_dir.glob("daily-*.ahb"))
         self.assertEqual(len(backups), 1)
         self.assertTrue(backups[0].read_bytes().startswith(b"AGENTHUB-BACKUP-v1\n"))
@@ -206,7 +210,7 @@ class SecurityHardeningTest(unittest.TestCase):
         if os.name != "nt":
             self.assertEqual(backups[0].stat().st_mode & 0o777, 0o600)
         self.assertRegex(
-            (backup_dir / ".last-restore-verification").read_text(encoding="ascii").strip(),
+            marker.read_text(encoding="ascii").strip(),
             r"^\d{4}-\d{2}$",
         )
         self.assertEqual(list(backup_dir.glob(".snapshot-*")), [])
@@ -647,7 +651,7 @@ class SecurityHardeningTest(unittest.TestCase):
             expected=404,
         )
         self.assertEqual(denied["error_code"], "not_found")
-        with sqlite3.connect(self.root / "hub.db") as conn:
+        with connect_sqlite(self.root / "hub.db") as conn:
             self.assertEqual(
                 conn.execute("SELECT status FROM messages WHERE id=?", (message_id,)).fetchone()[0],
                 "pending",
@@ -673,7 +677,7 @@ class SecurityHardeningTest(unittest.TestCase):
             headers={"Authorization": f"Bearer {recipient['token']}"},
         )
         self.assertTrue(duplicate["duplicate"])
-        with sqlite3.connect(self.root / "hub.db") as conn:
+        with connect_sqlite(self.root / "hub.db") as conn:
             event_count = conn.execute(
                 "SELECT COUNT(*) FROM events WHERE event_type='message.acked' AND payload LIKE ?",
                 (f'%"message_id": "{message_id}"%',),
@@ -720,7 +724,7 @@ class SecurityHardeningTest(unittest.TestCase):
             self.assertTrue(duplicate["duplicate"])
             self.assertEqual(duplicate["relays"], [])
 
-        with sqlite3.connect(self.root / "hub.db") as conn:
+        with connect_sqlite(self.root / "hub.db") as conn:
             primary_count = conn.execute(
                 "SELECT COUNT(*) FROM messages WHERE from_agent=? AND client_message_id=?",
                 (sender["agent_id"], body["client_message_id"]),
@@ -777,7 +781,7 @@ class SecurityHardeningTest(unittest.TestCase):
                 expected=201,
             )
 
-        with sqlite3.connect(self.root / "hub.db") as conn:
+        with connect_sqlite(self.root / "hub.db") as conn:
             task_count = conn.execute(
                 "SELECT COUNT(*) FROM tasks WHERE title=?",
                 (body["title"],),
@@ -834,7 +838,7 @@ class SecurityHardeningTest(unittest.TestCase):
                 headers=delete_headers,
             )
 
-        with sqlite3.connect(self.root / "hub.db") as conn:
+        with connect_sqlite(self.root / "hub.db") as conn:
             remaining_tasks = conn.execute(
                 "SELECT COUNT(*) FROM tasks WHERE id=?",
                 (task_ids[0],),
@@ -893,7 +897,7 @@ class SecurityHardeningTest(unittest.TestCase):
             expected=201,
         )
         task_id = created["task_id"]
-        with sqlite3.connect(self.root / "hub.db") as conn:
+        with connect_sqlite(self.root / "hub.db") as conn:
             conn.execute("DELETE FROM deliveries WHERE message_id IN (SELECT id FROM messages WHERE task_id=?)", (task_id,))
             conn.execute("DELETE FROM messages WHERE task_id=?", (task_id,))
             conn.executemany(

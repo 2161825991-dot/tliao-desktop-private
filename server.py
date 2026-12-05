@@ -8336,7 +8336,27 @@ def create_asgi_app(*, plane, host, port):
     return app
 
 
-async def run_asgi_servers(bindings):
+def prepare_asgi_bindings(admin_host, admin_port, agent_host, agent_port):
+    if not agent_host or agent_host == admin_host:
+        return [("combined", admin_host, admin_port)], None
+    family = socket.AF_INET6 if ":" in agent_host else socket.AF_INET
+    try:
+        listener = socket.create_server(
+            (agent_host, agent_port), family=family, backlog=SECURITY_CONFIG.request_backlog
+        )
+    except OSError as exc:
+        # An optional private interface may have disappeared, or its port may be
+        # occupied. Don't let Uvicorn's bind failure terminate the local plane.
+        print(
+            f"[t聊 Agent] 私网监听启动失败（errno={exc.errno}），保留本机服务。",
+            file=sys.stderr,
+            flush=True,
+        )
+        return [("combined", admin_host, admin_port)], None
+    return [("admin", admin_host, admin_port), ("agent", agent_host, agent_port)], listener
+
+
+async def run_asgi_servers(bindings, *, agent_listener=None):
     servers = []
     tasks = []
     for plane, host, port in bindings:
@@ -8361,7 +8381,10 @@ async def run_asgi_servers(bindings):
         if hasattr(server, "install_signal_handlers"):
             server.install_signal_handlers = lambda: None
         servers.append(server)
-        tasks.append(asyncio.create_task(server.serve()))
+        if plane == "agent" and agent_listener is not None:
+            tasks.append(asyncio.create_task(server.serve(sockets=[agent_listener])))
+        else:
+            tasks.append(asyncio.create_task(server.serve()))
 
     loop = asyncio.get_running_loop()
     stopping = asyncio.Event()
@@ -8517,18 +8540,15 @@ def main():
             raise RuntimeError(
                 "FastAPI/Uvicorn runtime dependencies are required; run start.sh or install requirements-runtime.txt"
             )
-        bindings = []
-        if ACTIVE_AGENT_HOST and ACTIVE_AGENT_HOST != args.host:
-            bindings.append(("admin", args.host, args.port))
-            bindings.append(("agent", ACTIVE_AGENT_HOST, args.agent_port))
-        else:
-            bindings.append(("combined", args.host, args.port))
-        for plane, host, port in bindings:
-            address = f"127.0.0.1:{port}" if plane in {"admin", "combined"} else "private interface"
-            print(f"t聊 {plane} plane ready on {address}", flush=True)
-        print("t聊 credential storage initialized", flush=True)
         try:
-            asyncio.run(run_asgi_servers(bindings))
+            bindings, listener = prepare_asgi_bindings(
+                args.host, args.port, ACTIVE_AGENT_HOST, args.agent_port
+            )
+            if listener is None and ACTIVE_AGENT_HOST != args.host:
+                ACTIVE_AGENT_HOST = None
+            with listener if listener is not None else contextlib.nullcontext():
+                print("t聊 credential storage initialized", flush=True)
+                asyncio.run(run_asgi_servers(bindings, agent_listener=listener))
         finally:
             stop_relay_supervisor()
         return

@@ -492,11 +492,25 @@ def start_desktop_parent_watchdog():
 
     if os.name == "nt":
         def control():
-            # Only the shell owns the inherited stdin. EOF also requests exit.
+            # The shell sends control only after the bootstrap record. Use the
+            # raw descriptor to avoid a daemon holding a Python buffered I/O
+            # lock if the interpreter shuts down during startup.
+            pending = b""
             while True:
-                line = sys.stdin.buffer.readline(64)
-                if not line or line == b"shutdown\n":
+                try:
+                    data = os.read(sys.stdin.fileno(), 64 - len(pending))
+                except OSError:
+                    data = b""
+                if not data:
                     DESKTOP_STOP_REQUESTED.set()
+                    return
+                pending += data
+                while b"\n" in pending:
+                    command, pending = pending.split(b"\n", 1)
+                    if command == b"shutdown":
+                        DESKTOP_STOP_REQUESTED.set()
+                        return
+                if len(pending) >= 64:
                     return
         threading.Thread(target=control, name="tliao-desktop-control", daemon=True).start()
 
@@ -8544,8 +8558,8 @@ def main():
     secure_storage_permissions()
     ACTIVE_AGENT_HOST = resolve_agent_host(args.agent_host)
     ACTIVE_AGENT_PORT = args.agent_port
-    start_desktop_parent_watchdog()
     send_desktop_identity_proof(args.port)
+    start_desktop_parent_watchdog()
     start_deferred_startup_maintenance()
     use_asgi = args.runtime in {"asgi", "auto"}
     if use_asgi:

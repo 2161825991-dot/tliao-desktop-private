@@ -28,11 +28,24 @@ def send_identity(pipe_name, payload, shell_pid):
     kernel.WriteFile.restype = wintypes.BOOL
     kernel.ReadFile.argtypes = kernel.WriteFile.argtypes
     kernel.ReadFile.restype = wintypes.BOOL
-    kernel.SetNamedPipeHandleState.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p, ctypes.c_void_p]
-    kernel.SetNamedPipeHandleState.restype = wintypes.BOOL
-    handle = kernel.CreateFileW(pipe_name, 0xC0000000, 0, None, 3, 0, None)
-    if handle == wintypes.HANDLE(-1).value:
-        raise ctypes.WinError(ctypes.get_last_error())
+    kernel.WaitNamedPipeW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD]
+    kernel.WaitNamedPipeW.restype = wintypes.BOOL
+    kernel.PeekNamedPipe.argtypes = [
+        wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+        ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p,
+    ]
+    kernel.PeekNamedPipe.restype = wintypes.BOOL
+    deadline = time.monotonic() + 5
+    while True:
+        handle = kernel.CreateFileW(pipe_name, 0xC0000000, 0, None, 3, 0, None)
+        if handle != wintypes.HANDLE(-1).value:
+            break
+        error = ctypes.get_last_error()
+        remaining = deadline - time.monotonic()
+        if error != 231 or remaining <= 0:  # ERROR_PIPE_BUSY
+            raise ctypes.WinError(error)
+        if not kernel.WaitNamedPipeW(pipe_name, max(1, int(remaining * 1000))):
+            raise ctypes.WinError(ctypes.get_last_error())
     try:
         actual_pid = wintypes.ULONG()
         if not kernel.GetNamedPipeServerProcessId(handle, ctypes.byref(actual_pid)):
@@ -44,25 +57,29 @@ def send_identity(pipe_name, payload, shell_pid):
             raise ctypes.WinError(ctypes.get_last_error())
         if written.value != len(payload):
             raise RuntimeError("desktop identity proof was truncated")
-        mode = wintypes.DWORD(1)  # PIPE_NOWAIT; bounded wait for delivery receipt.
-        if not kernel.SetNamedPipeHandleState(handle, ctypes.byref(mode), None, None):
-            raise ctypes.WinError(ctypes.get_last_error())
+        # Keep the default byte-mode client handle. This thread is its only
+        # reader; poll availability before a bounded read instead of changing
+        # pipe state during the two-way handshake.
         deadline = time.monotonic() + 5
         received = b""
         while time.monotonic() < deadline:
+            available = wintypes.DWORD()
+            if not kernel.PeekNamedPipe(handle, None, 0, None, ctypes.byref(available), None):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if not available.value:
+                time.sleep(0.01)
+                continue
             buffer = ctypes.create_string_buffer(32)
             size = wintypes.DWORD()
-            if kernel.ReadFile(handle, buffer, 32, ctypes.byref(size), None):
-                received += buffer.raw[:size.value]
-                if received == b"received\n":
-                    if not kernel.WriteFile(handle, b"ack\n", 4, ctypes.byref(written), None) or written.value != 4:
-                        raise RuntimeError("desktop identity acknowledgement failed")
-                    return
-                if len(received) >= 32:
-                    break
-            elif ctypes.get_last_error() != 232:  # ERROR_NO_DATA
+            if not kernel.ReadFile(handle, buffer, min(32, available.value), ctypes.byref(size), None):
                 raise ctypes.WinError(ctypes.get_last_error())
-            time.sleep(0.01)
+            received += buffer.raw[:size.value]
+            if received == b"received\n":
+                if not kernel.WriteFile(handle, b"ack\n", 4, ctypes.byref(written), None) or written.value != 4:
+                    raise RuntimeError("desktop identity acknowledgement failed")
+                return
+            if not b"received\n".startswith(received):
+                raise RuntimeError("invalid desktop identity receipt")
         raise RuntimeError("desktop identity receipt timed out")
     finally:
         kernel.CloseHandle(handle)

@@ -2,9 +2,16 @@
 
 适用于当前内测版本。排查前记下出问题的设备、版本和第一条报错。下载和版本状态见[当前基线](README.md#当前基线)。已有聊天记录或配对的设备优先覆盖更新，先保留原安装和数据。
 
+## 邀请命令和二维码怎么选
+
+| 你在连接什么 | 从哪里开始 |
+| --- | --- |
+| Windows 上的 OpenClaw、Codex、Claude Code 或 Hermes 要接入 Mac | Mac **Agent 管理 → 添加 Agent → 生成邀请 → 在 Windows 接入**，将 PowerShell 命令交给目标 Windows 电脑运行，再回 Mac 批准。接入走可信局域网或可达的 Tailscale 网络。[Windows 下载后排查](#windows-下载后连不上-mac) |
+| Android 手机要绑定这台 Mac | Mac **设置 → 连接手机 → 连接新手机**，手机在 t聊 内扫码，然后在 Mac 核对六位码并确认。二维码有效期为 5 分钟，生成和配对需要内测 Relay 可用。[手机二维码排查](#手机配对二维码) |
+
 ## Windows 下载后连不上 Mac
 
-先确认下载内容。Mac ARM64 的 `.dmg` 安装在运行 Hub 的 Mac 上。Windows 在 PowerShell 中运行邀请命令来接入 Agent。Windows 原生桌面 App 仍在移植阶段。
+先确认下载了什么。Mac ARM64 的 `.dmg` 用在 Hub 所在的 Mac 上。GitHub 的 `Source code.zip` 与历史 Windows 交接 ZIP 是源码或移植资料。Windows 原生桌面 App 仍在移植阶段，当前可联调的是 Windows Agent 连接器。即使 GitHub 下载成功，Windows 也要能访问邀请里的 Mac 私网地址，才能完成接入。
 
 1. 将运行 Hub 的 Mac 升级到 0.1.4，打开 t聊，确认本地 Hub 正常运行。
 2. 在 Mac 打开 **Agent 管理 → 添加 Agent**，选择 Windows 上已经安装的 Agent 类型。生成邀请后展开 **在 Windows 接入**，复制新的 PowerShell 命令。
@@ -13,6 +20,8 @@
 
 | 卡在哪一步 | 怎么处理 |
 | --- | --- |
+| Windows 只下载或解压了文件 | 保留原文件，在 Mac 0.1.4 中新建邀请，从“在 Windows 接入”复制完整命令到 Windows PowerShell。下载 GitHub 文件这一步不会创建配对。 |
+| Mac 显示 Hub 启动失败，或本机健康检查不通 | 先恢复 Mac Hub。此时 Windows 邀请和手机二维码都可能无法使用。[Mac Hub 排查](#mac-打不开或-hub-启动失败) |
 | 邀请地址里是 `localhost` 或 `127.0.0.1` | 这是执行命令的电脑自己。到 Mac 设置中确认已允许其他电脑接入 Agent，再生成带 Mac 私网地址的新邀请。 |
 | `无法读取邀请` 或连接超时 | 先看下面的 TCP 和健康检查。检查 Mac 是否在运行、两台电脑能否互访，以及 Mac 防火墙是否允许可信私网访问邀请端口。访客 Wi-Fi 常会隔离设备。用 Tailscale 地址时，确认 Windows 能访问对应 Tailnet。 |
 | `t聊 bootstrap checksum mismatch` 或“邀请与签名发布清单不一致” | 旧桌面包遇到过这个问题。升级 Mac Hub 到 0.1.4，重新生成邀请，在 Windows 运行新复制的命令。新版仍报错时保留完整错误文字，并记录 Mac 版本。校验失败时停止安装，交给维护人员核对发布内容。 |
@@ -41,13 +50,22 @@ Invoke-RestMethod -Uri ([uri]::new($hub, "/healthz")) -TimeoutSec 5
 - **一直显示“正在启动”或“身份未验证”。** 先确认只开了一个桌面版本，点“彻底退出”后打开 0.1.4 再试。仍失败时，从故障卡片“打开日志”或设置的“数据与日志”查看 `hub-sidecar.log` 最近的错误。
 - **钥匙串弹窗要求密码。** 查清请求来源和钥匙串名称。确认请求来自自己刚打开的可信 t聊 构建时，按 macOS 提示解锁“登录”钥匙串，通常使用 Mac 登录密码。遇到不认识的来源先拒绝并记录名称。
 - **端口被占用或身份检查失败。** 先确认旧版 t聊 或旧 Hub 是否还在运行，只退出自己可识别的旧实例，再重试。保留数据库与钥匙串，遇到未知占用时交给维护人员定位。
+- **日志显示“检测到调试环境，软件已锁定”。** 桌面界面可能已经打开，Hub 进程仍会退出。先核对最近的 `hub-sidecar.log` 和本机健康接口 `http://127.0.0.1:8765/healthz`，再向维护人员提供版本、错误首行和出现时间。
+
+## 手机配对二维码
+
+1. 等 Mac t聊 的 Hub 显示运行正常。进入 **设置 → 连接手机 → 连接新手机**。
+2. 在已登录的 Android t聊 打开 **设置 → 连接桌面 t聊**，用应用内相机扫描 Mac 上的二维码。
+3. 在两台设备核对同一个六位确认码，再在 Mac 点击 **确认绑定**。二维码过期时，从 Mac 重新生成。
+
+如果 Mac 没有“连接新手机”按钮，先确认 Hub 运行和身份验证状态，再看“连接手机”里的 Relay 状态。按钮可点击但生成失败时，保留第一条错误，按[真机联调手册](mobile/PUBLIC_ANDROID_E2E_RUNBOOK.md#2-联调前检查)核对 Relay 的 TLS 与健康接口。二维码和确认码属于本次配对信息，报障截图里请遮住。
 
 ## Android 登录、配对与消息
 
 | 现象 | 怎么处理 |
 | --- | --- |
 | `Email delivery is not configured` 或收不到验证码 | 先确认内测 Relay 可用。当前正式邮件投递未接通，内测账号按授权运维流程取验证码。见[真机联调手册](mobile/PUBLIC_ANDROID_E2E_RUNBOOK.md#3-内部验证码)。 |
-| `No workspace is paired` 或“尚未连接电脑” | 在 Mac 的 **设置 → 连接手机** 创建二维码，手机扫码，核对两端六位码后在 Mac 确认。二维码过期就重新生成。 |
+| `No workspace is paired` 或“尚未连接电脑” | 从 Mac 发起手机绑定，在 Android t聊 内扫码并核对六位码。[手机配对二维码](#手机配对二维码) |
 | `ensureDeviceIdentity` / `com.sun.jna.Pointer` | 先核对手机版本，旧包覆盖安装 Android 0.1.5 后重试。0.1.5 仍报错时记录机型、Android 版本和错误首行。 |
 | “重复或乱序的加密信封”或“消息事件缺少消息或房间编号” | 同签名覆盖安装 0.1.5，保留原登录和配对并重新打开同步。仍报错时记录会话和出现时间，先保留原数据。 |
 | “等待电脑上线”、消息不更新或外网不可用 | 确认 Mac Hub、目标 Agent 和手机网络可用。Mac 本地聊天正常而手机失败时，检查桌面“连接手机”状态及内测 Relay 的 TLS、`/healthz` 和 `/readyz`。2026-12-04 从本机访问内测端点曾遇到 TLS 握手失败，正在使用的网络需单独验证。 |

@@ -1,21 +1,17 @@
 # t聊
 
+[下载 t聊：每个平台只列一个当前安装包](docs/DOWNLOAD.md)
+
 t聊把电脑上的 Agent 接入统一的会话界面。桌面 Hub 管理会话和 Agent，Android 客户端通过 Relay 配对电脑并远程收发消息。
 
 ## 下载与使用
 
-**当前没有正式客户版。** 下列 Mac DMG 和 Android APK 用于内部测试。Windows Agent 可通过邀请联调，Windows 桌面 App 仍在移植。
-
-| 平台 | 安装包 | 状态 |
-| --- | --- | --- |
-| macOS · Apple Silicon | [桌面 0.1.4 DMG](https://github.com/2161825991-dot/tliao-desktop-private/releases/tag/v0.1.4-internal) | 修复 Windows Agent 入网校验问题，内部联调，尚未完成 Apple 公证 |
-| Android · ARM64 | [手机 0.1.5 APK](https://github.com/2161825991-dot/tliao-desktop-private/releases/tag/mobile-v0.1.5-internal) | 内部联调，已有旧版的测试设备应覆盖安装以保留配对 |
-| Windows · x64 | [复现与验收指南](docs/windows-port/README.md) | 暂无已验证的安装包 |
-| iOS | [手机版文档](docs/mobile/README.md) | 原生代码已入仓，待实际编译和真机验收 |
+当前公开下载的是 macOS 和 Android 的内测包。Windows 候选已通过自动化安装测试，
+真实 Agent 收发仍待验，因此不放进下载入口。源码文件旁边的版本字样是提交说明，并不是一排安装版本。
 
 桌面端关窗后继续运行 Hub。可以用 Dock 或托盘恢复窗口，使用“彻底退出”停止由桌面壳托管的 Hub。添加 Agent 时，在 **Agent 管理 → 添加 Agent** 选择 OpenClaw、Hermes、Claude Code 或 Codex，生成邀请并批准接入。
 
-手机联调从 [Android 真机联调手册](docs/mobile/PUBLIC_ANDROID_E2E_RUNBOOK.md) 开始。GitHub 发布页可提供安装包。远程登录、配对和聊天还需要可用的 Relay 和在线桌面 Hub，请先看 [版本与服务状态](docs/README.md#当前基线)。
+手机联调从 [Android 真机联调手册](docs/mobile/PUBLIC_ANDROID_E2E_RUNBOOK.md) 开始。远程登录、配对和聊天还需要可用的 Relay 和在线桌面 Hub，请先看 [版本与服务状态](docs/README.md#当前基线)。
 
 安装、连接或同步失败时，看 [t聊常见故障与处理](docs/TROUBLESHOOTING.md)。
 

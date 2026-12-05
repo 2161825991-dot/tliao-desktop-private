@@ -1,5 +1,7 @@
 # t聊开发文档
 
+只想安装 t聊？请从[统一下载页](DOWNLOAD.md)选择设备。本页保留开发与验收记录。
+
 ## 当前基线
 
 2026-12-05 的 Mac 0.1.5 修复了 Hub 启动时的调试状态误判，也让私网 Agent 监听失败不再中断本机服务。下表仍按 GitHub 已发布的安装包列出下载入口；本地构建不等于 GitHub 已发布。
@@ -13,7 +15,7 @@
 | macOS ARM64 桌面 App | **内部测试** | 桌面壳 0.1.4，内置 Hub 2.0.0。通过桌面测试、包签名结构、DMG 安全扫描和 Windows 邀请校验。Apple 公证和干净 Mac 验收待完成。[DMG](https://github.com/2161825991-dot/tliao-desktop-private/releases/tag/v0.1.4-internal) |
 | Android ARM64 App | **内部测试** | 0.1.5，`versionCode 6`，包名 `com.tliao.mobile`。已核对 APK 哈希，当前版本真机收发与跨版本应用内更新待复验。[APK](https://github.com/2161825991-dot/tliao-desktop-private/releases/tag/mobile-v0.1.5-internal) |
 | Windows Agent 连接器 | **可以联调** | Mac 0.1.4 发出绑定到签名连接器 2.1.1 的邀请。脚本、签名清单与下载校验已通过，Windows 真机待复测。使用 Mac 生成的命令。[接入与故障处理](TROUBLESHOOTING.md#windows-下载后连不上-mac) |
-| Windows 10/11 x64 桌面 App | **移植中** | 原生 Sidecar、系统凭据、生命周期及 Windows 安装包待交付。[移植说明](windows-port/README.md) |
+| Windows 10/11 x64 桌面 App | **候选待真机验收** | 0.1.5 候选已通过 Windows Server 2022 的自动化安装、启动与重启；真实 Agent 收发待验，未发布。[单机配置与排障](https://github.com/2161825991-dot/tliao-desktop-private/blob/windows/x64-shell/docs/windows-port/WINDOWS_LOCAL_SETUP.md) |
 | iOS App | **开发中** | 已有 Swift 模块和 Expo 配置，完整编译、签名及真机闭环待完成。[移动开发](mobile/README.md) |
 | 公网 Relay | **内测基础设施** | 有单节点部署记录。2026-12-04 从本机访问时 TLS 握手失败，待从使用方网络复查。[部署说明](../relay/deploy/README.md) |
 

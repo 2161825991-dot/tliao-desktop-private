@@ -350,6 +350,7 @@ export const createInvite = (
   agentKind: "openclaw" | "codex" | "claude-code" | "hermes",
   name: string,
   idempotencyKey = createMutationId("invite.create"),
+  connectionScope: "auto" | "local" = "auto",
 ) =>
   adminApi<{
     invite: {
@@ -365,6 +366,7 @@ export const createInvite = (
     idempotencyKey,
     body: JSON.stringify({
       platform: "auto",
+      ...(connectionScope === "local" ? { connection_scope: "local" } : {}),
       mode: "client",
       agent_kind: agentKind,
       name_hint: name,

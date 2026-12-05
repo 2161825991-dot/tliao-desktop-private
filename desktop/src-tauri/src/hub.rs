@@ -18,6 +18,13 @@ use std::{
 
 #[cfg(unix)]
 use std::os::unix::{fs::PermissionsExt, net::UnixListener, process::CommandExt};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+#[cfg(windows)]
+const SERVER_FILE: &str = "AgentHubServer.exe";
+#[cfg(not(windows))]
+const SERVER_FILE: &str = "AgentHubServer";
 
 #[cfg(not(feature = "qa"))]
 const HUB_URL: &str = "http://127.0.0.1:8765";
@@ -60,6 +67,8 @@ impl RuntimePaths {
         if let Some(support_dir) = self.data_dir.parent() {
             fs::create_dir_all(support_dir)
                 .map_err(|error| format!("无法创建运行目录 {}：{error}", support_dir.display()))?;
+            #[cfg(windows)]
+            crate::windows::protect_directory(support_dir)?;
             #[cfg(unix)]
             fs::set_permissions(support_dir, fs::Permissions::from_mode(0o700))
                 .map_err(|error| format!("无法保护运行目录 {}：{error}", support_dir.display()))?;
@@ -73,6 +82,8 @@ impl RuntimePaths {
         ] {
             fs::create_dir_all(path)
                 .map_err(|error| format!("无法创建运行目录 {}：{error}", path.display()))?;
+            #[cfg(windows)]
+            crate::windows::protect_directory(path)?;
             #[cfg(unix)]
             fs::set_permissions(path, fs::Permissions::from_mode(0o700))
                 .map_err(|error| format!("无法保护运行目录 {}：{error}", path.display()))?;
@@ -158,6 +169,8 @@ struct SecretSet {
 pub struct HubSupervisor {
     paths: RuntimePaths,
     child: Option<Child>,
+    #[cfg(windows)]
+    job: Option<crate::windows::Job>,
     data_lock: Option<File>,
     status: RuntimeStatus,
     restart_times: VecDeque<Instant>,
@@ -188,7 +201,21 @@ impl HubSupervisor {
                 manifest.shell_version
             ));
         }
-        for name in ["AgentHubServer", "AgentHubSecretStore"] {
+        #[cfg(windows)]
+        if !manifest.files.contains_key(SERVER_FILE) {
+            return Err("运行时清单缺少 Windows Hub".into());
+        }
+        #[cfg(windows)]
+        let names: Vec<&str> = manifest.files.keys().map(String::as_str).collect();
+        #[cfg(not(windows))]
+        let names = vec!["AgentHubServer", "AgentHubSecretStore"];
+        for name in names {
+            if Path::new(name)
+                .components()
+                .any(|part| !matches!(part, std::path::Component::Normal(_)))
+            {
+                return Err("运行时清单包含无效路径".into());
+            }
             let path = paths.runtime_dir.join(name);
             if !path.is_file() {
                 return Err(format!("App 内缺少固定运行时文件：{}", path.display()));
@@ -205,6 +232,8 @@ impl HubSupervisor {
         Ok(Self {
             paths,
             child: None,
+            #[cfg(windows)]
+            job: None,
             data_lock: None,
             status: RuntimeStatus::new("checking", "正在检查本地 Hub", agent_plane_enabled),
             restart_times: VecDeque::new(),
@@ -245,7 +274,7 @@ impl HubSupervisor {
             "正在启动 App 内置 Hub",
             self.agent_plane_enabled,
         );
-        let server = self.paths.runtime_dir.join("AgentHubServer");
+        let server = self.paths.runtime_dir.join(SERVER_FILE);
         let secrets = load_keychain_secrets(&self.paths.runtime_dir)?;
         let (identity_socket, listener) = create_identity_listener(&self.paths.data_dir)?;
         let bootstrap_secret = random_secret(48);
@@ -326,22 +355,47 @@ impl HubSupervisor {
             });
         }
 
+        #[cfg(windows)]
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+
         let mut child = command
             .spawn()
             .map_err(|error| format!("无法启动内置 Hub：{error}"))?;
+        #[cfg(windows)]
+        {
+            match crate::windows::Job::attach(&child) {
+                Ok(job) => self.job = Some(job),
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return self.fail(error);
+                }
+            }
+        }
         let pid = child.id();
         let mut stdin = child
             .stdin
             .take()
             .ok_or_else(|| "无法建立 Hub 启动凭据管道".to_string())?;
-        serde_json::to_writer(&mut stdin, &bootstrap)
-            .map_err(|error| format!("无法发送 Hub 启动记录：{error}"))?;
-        stdin
-            .write_all(b"\n")
-            .and_then(|_| stdin.flush())
-            .map_err(|error| format!("无法完成 Hub 启动握手：{error}"))?;
+        let sent = serde_json::to_writer(&mut stdin, &bootstrap)
+            .map_err(|error| format!("无法发送 Hub 启动记录：{error}"))
+            .and_then(|_| {
+                stdin
+                    .write_all(b"\n")
+                    .and_then(|_| stdin.flush())
+                    .map_err(|error| format!("无法完成 Hub 启动握手：{error}"))
+            });
+        #[cfg(windows)]
+        {
+            child.stdin = Some(stdin);
+        }
+        #[cfg(not(windows))]
         drop(stdin);
         self.child = Some(child);
+        if let Err(error) = sent {
+            self.stop_owned();
+            return self.fail(error);
+        }
 
         self.status = RuntimeStatus::new(
             "authenticating",
@@ -356,10 +410,12 @@ impl HubSupervisor {
             &nonce,
             &bootstrap_secret,
         ) {
+            #[cfg(unix)]
             let _ = fs::remove_file(&identity_socket);
             self.stop_owned();
             return self.fail(error);
         }
+        #[cfg(unix)]
         let _ = fs::remove_file(&identity_socket);
 
         let deadline = Instant::now() + Duration::from_secs(15);
@@ -371,6 +427,10 @@ impl HubSupervisor {
             if let Some(child) = self.child.as_mut() {
                 if let Ok(Some(exit)) = child.try_wait() {
                     self.child = None;
+                    #[cfg(windows)]
+                    {
+                        self.job = None;
+                    }
                     self.data_lock = None;
                     return self.fail(format!("Hub 启动后提前退出：{exit}"));
                 }
@@ -448,6 +508,10 @@ impl HubSupervisor {
             match process_state {
                 Ok(Some(exit)) => {
                     self.child = None;
+                    #[cfg(windows)]
+                    {
+                        self.job = None;
+                    }
                     self.data_lock = None;
                     self.status = RuntimeStatus::new(
                         "degraded",
@@ -503,6 +567,10 @@ impl HubSupervisor {
     pub fn stop_owned(&mut self) {
         if let Some(mut child) = self.child.take() {
             graceful_stop(&mut child);
+        }
+        #[cfg(windows)]
+        {
+            self.job = None;
         }
         self.data_lock = None;
         self.status = RuntimeStatus::new(
@@ -659,7 +727,12 @@ fn keychain_secret(runtime_dir: &Path, service: &str, bytes: usize) -> Result<St
     Ok(created)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+fn keychain_secret(_runtime_dir: &Path, service: &str, bytes: usize) -> Result<String, String> {
+    crate::windows::credential(service, || random_secret(bytes))
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 fn keychain_secret(_runtime_dir: &Path, _service: &str, _bytes: usize) -> Result<String, String> {
     Err("当前构建尚未接入 Windows Credential Manager".to_string())
 }
@@ -683,7 +756,14 @@ fn create_identity_listener(data_dir: &Path) -> Result<(PathBuf, UnixListener), 
     Ok((path, listener))
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn create_identity_listener(
+    _data_dir: &Path,
+) -> Result<(PathBuf, crate::windows::IdentityListener), String> {
+    crate::windows::IdentityListener::create(&random_secret(24))
+}
+
+#[cfg(not(any(unix, windows)))]
 fn create_identity_listener(_data_dir: &Path) -> Result<(PathBuf, ()), String> {
     Err("当前平台尚未接入 Named Pipe 身份通道".to_string())
 }
@@ -771,7 +851,33 @@ fn verify_identity(
         .map_err(|_| "Hub HMAC 身份验证失败".to_string())
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn verify_identity(
+    listener: crate::windows::IdentityListener,
+    expected_pid: u32,
+    expected_version: &str,
+    expected_port: u16,
+    nonce: &str,
+    secret: &str,
+) -> Result<(), String> {
+    let raw = listener.read(expected_pid)?;
+    let proof: IdentityProof = serde_json::from_slice(&raw).map_err(|_| "Hub 身份证明格式无效")?;
+    if proof.pid != expected_pid
+        || proof.hub_version != expected_version
+        || proof.listen_port != expected_port
+        || proof.nonce != nonce
+    {
+        return Err("Hub 身份证明与本次启动不匹配".into());
+    }
+    let mut mac =
+        Hmac::<Sha256>::new_from_slice(secret.as_bytes()).map_err(|_| "HMAC 初始化失败")?;
+    mac.update(format!("{nonce}{}{expected_version}{expected_port}", proof.pid).as_bytes());
+    let supplied = hex_decode(&proof.proof).ok_or("Hub HMAC 证明编码无效")?;
+    mac.verify_slice(&supplied)
+        .map_err(|_| "Hub HMAC 身份验证失败".into())
+}
+
+#[cfg(not(any(unix, windows)))]
 fn verify_identity(
     _listener: (),
     _expected_pid: u32,
@@ -784,7 +890,7 @@ fn verify_identity(
 }
 
 fn hex_decode(value: &str) -> Option<Vec<u8>> {
-    if value.len() % 2 != 0 {
+    if !value.is_ascii() || value.len() % 2 != 0 {
         return None;
     }
     (0..value.len())
@@ -812,7 +918,23 @@ fn graceful_stop(child: &mut Child) {
         }
         let _ = child.wait();
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(b"shutdown\n");
+            let _ = stdin.flush();
+        }
+        let deadline = Instant::now() + Duration::from_secs(12);
+        while Instant::now() < deadline {
+            if child.try_wait().ok().flatten().is_some() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = child.kill();
         let _ = child.wait();
@@ -856,11 +978,71 @@ fn now_millis() -> u64 {
         .as_millis() as u64
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::net::TcpListener;
+    #[cfg(unix)]
     use std::os::unix::net::UnixStream;
+
+    #[test]
+    fn invalid_proof_encoding_is_rejected_without_panicking() {
+        for value in ["é", "🙂", "x0", "a"] {
+            assert!(hex_decode(value).is_none());
+        }
+        assert_eq!(hex_decode("01ff"), Some(vec![1, 255]));
+    }
+
+    #[cfg(windows)]
+    fn windows_proof(
+        nonce: &str,
+        secret: &str,
+        bad_mac: bool,
+        wrong_pid: bool,
+    ) -> Result<(), String> {
+        let (path, listener) = create_identity_listener(Path::new("unused"))?;
+        let pid = std::process::id();
+        let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).unwrap();
+        mac.update(format!("{nonce}{pid}2.0.08765").as_bytes());
+        let payload = serde_json::json!({ "pid": pid, "hub_version": "2.0.0", "listen_port": 8765, "nonce": nonce,
+            "proof": if bad_mac { "00".repeat(32) } else { format!("{:x}", mac.finalize().into_bytes()) } });
+        let writer = thread::spawn(move || {
+            let mut file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(path)
+                .unwrap();
+            serde_json::to_writer(&mut file, &payload).unwrap();
+            file.write_all(b"\n").unwrap();
+            if !wrong_pid {
+                let mut receipt = [0u8; 9];
+                file.read_exact(&mut receipt).unwrap();
+                assert_eq!(&receipt, b"received\n");
+                file.write_all(b"ack\n").unwrap();
+            } else {
+                thread::sleep(Duration::from_millis(200));
+            }
+        });
+        let result = verify_identity(
+            listener,
+            if wrong_pid { pid + 1 } else { pid },
+            "2.0.0",
+            8765,
+            "nonce",
+            secret,
+        );
+        writer.join().unwrap();
+        result
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_pipe_checks_pid_nonce_and_mac() {
+        assert!(windows_proof("nonce", "secret", false, false).is_ok());
+        assert!(windows_proof("old-nonce", "secret", false, false).is_err());
+        assert!(windows_proof("nonce", "secret", true, false).is_err());
+        assert!(windows_proof("nonce", "secret", false, true).is_err());
+    }
 
     fn test_supervisor(support_dir: PathBuf) -> HubSupervisor {
         let paths = RuntimePaths {
@@ -876,6 +1058,8 @@ mod tests {
         HubSupervisor {
             paths,
             child: None,
+            #[cfg(windows)]
+            job: None,
             data_lock: None,
             status: RuntimeStatus::new("checking", "test", false),
             restart_times: VecDeque::new(),
@@ -888,7 +1072,7 @@ mod tests {
 
     #[test]
     fn data_directory_lock_rejects_a_second_hub() {
-        let directory = PathBuf::from("/tmp").join(format!(
+        let directory = std::env::temp_dir().join(format!(
             "tliao-data-lock-test-{}-{}",
             std::process::id(),
             random_secret(6)
@@ -904,7 +1088,7 @@ mod tests {
 
     #[test]
     fn restart_limiter_allows_only_three_attempts_per_five_minutes() {
-        let directory = PathBuf::from("/tmp").join(format!(
+        let directory = std::env::temp_dir().join(format!(
             "tliao-restart-test-{}-{}",
             std::process::id(),
             random_secret(6)
@@ -936,6 +1120,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn unix_identity_proof_uses_bounded_nonblocking_read() {
         let directory = PathBuf::from("/tmp").join(format!(
             "tliao-identity-test-{}-{}",
@@ -968,5 +1153,58 @@ mod tests {
         verify_identity(listener, process_group, version, port, nonce, secret).unwrap();
         writer.join().unwrap();
         let _ = fs::remove_dir_all(directory);
+    }
+
+    #[cfg(all(windows, feature = "qa"))]
+    #[test]
+    fn packaged_windows_sidecar_authenticates_restarts_and_stops() {
+        let directory =
+            std::env::temp_dir().join(format!("tliao-测试 lifecycle-{}", random_secret(8)));
+        let mut supervisor = test_supervisor(directory.clone());
+        supervisor.paths.runtime_dir =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/runtime");
+        supervisor = HubSupervisor::new(
+            supervisor.paths.clone(),
+            env!("CARGO_PKG_VERSION").into(),
+            false,
+            false,
+            "https://relay.example.com".into(),
+        )
+        .unwrap();
+        let outcome = (|| -> Result<(), String> {
+            let first = supervisor.start_or_attach()?;
+            assert!(first.authenticated && first.owned_by_shell);
+            let session = supervisor.begin_admin_session()?;
+            assert!(!session.session_token.is_empty());
+            let response = Client::new()
+                .get(format!("{HUB_URL}/admin/v1/agents"))
+                .send()
+                .map_err(|e| e.to_string())?;
+            assert!(
+                !response.status().is_success(),
+                "Unauthenticated admin access must fail"
+            );
+            let second = supervisor.restart()?;
+            assert!(second.authenticated);
+            assert_ne!(first.pid, second.pid);
+            supervisor.stop_owned();
+            assert!(!port_is_open(HUB_PORT));
+            for name in [
+                ".agent_hub_token",
+                ".agent_hub_device_secret",
+                ".agent_hub_backup_secret",
+            ] {
+                assert!(!directory.join("data").join(name).exists());
+            }
+            let log = fs::read_to_string(supervisor.paths.log_dir.join("hub-sidecar.log")).unwrap();
+            assert!(
+                log.contains("Application shutdown complete"),
+                "Graceful shutdown missing: {log}"
+            );
+            Ok(())
+        })();
+        supervisor.stop_owned();
+        let _ = fs::remove_dir_all(directory);
+        outcome.unwrap();
     }
 }

@@ -142,7 +142,8 @@ class SecurityHardeningTest(unittest.TestCase):
         self.assertEqual(len(backups), 1)
         self.assertTrue(backups[0].read_bytes().startswith(b"AGENTHUB-BACKUP-v1\n"))
         self.assertNotIn(b"SQLite format 3", backups[0].read_bytes()[:128])
-        self.assertEqual(backups[0].stat().st_mode & 0o777, 0o600)
+        if os.name != "nt":
+            self.assertEqual(backups[0].stat().st_mode & 0o777, 0o600)
         self.assertRegex(
             (backup_dir / ".last-restore-verification").read_text(encoding="ascii").strip(),
             r"^\d{4}-\d{2}$",
@@ -204,6 +205,7 @@ class SecurityHardeningTest(unittest.TestCase):
             guard.failure("source")
         self.assertEqual(reset.exception.retry_after, 5)
 
+    @unittest.skipIf(os.name == "nt", "POSIX shell bootstrap; Windows pipe/ACL tests run in Rust")
     def test_join_script_rejects_public_and_link_local_invite_urls_before_fetch(self):
         script = ROOT / "github-release" / "join-agenthub.sh"
         for address in ("8.8.8.8", "169.254.10.20"):

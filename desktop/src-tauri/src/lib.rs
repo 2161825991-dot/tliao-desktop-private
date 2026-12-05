@@ -1,4 +1,6 @@
 mod hub;
+#[cfg(windows)]
+mod windows;
 
 use hub::{AdminSession, HubSupervisor, RuntimePaths, RuntimeStatus};
 use serde::{Deserialize, Serialize};
@@ -92,6 +94,7 @@ impl Default for DesktopSettings {
 #[serde(rename_all = "camelCase")]
 struct RuntimeConfig {
     shell_version: String,
+    platform: &'static str,
     hub_url: String,
     management_host: String,
     agent_plane_enabled: bool,
@@ -173,6 +176,7 @@ fn get_runtime_config(app: AppHandle, state: State<'_, AppState>) -> Result<Runt
         .clone();
     Ok(RuntimeConfig {
         shell_version: app.package_info().version.to_string(),
+        platform: std::env::consts::OS,
         hub_url: status.hub_url,
         management_host: "127.0.0.1".to_string(),
         agent_plane_enabled: status.agent_plane_enabled,
@@ -424,7 +428,7 @@ fn check_update(app: AppHandle) -> UpdateStatus {
         available: false,
         current_version: app.package_info().version.to_string(),
         latest_version: None,
-        message: "当前是内部测试通道；尚未配置 Developer ID、公证凭据和签名更新源。".to_string(),
+        message: "当前为内部测试版，请通过受控下载渠道手动更新。".to_string(),
     }
 }
 
@@ -600,7 +604,11 @@ fn runtime_paths(app: &AppHandle) -> Result<RuntimePaths, String> {
         app.path()
             .app_local_data_dir()
             .map_err(|error| format!("无法确定 AppData：{error}"))?
-            .join("t聊"),
+            .join(if cfg!(feature = "qa") {
+                "t聊 QA"
+            } else {
+                "t聊"
+            }),
         None,
     );
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -695,7 +703,14 @@ fn save_settings(paths: &RuntimePaths, settings: &DesktopSettings) -> Result<(),
     #[cfg(unix)]
     fs::set_permissions(&temporary, fs::Permissions::from_mode(0o600))
         .map_err(|error| format!("无法保护桌面设置：{error}"))?;
-    fs::rename(&temporary, &path).map_err(|error| format!("无法保存桌面设置：{error}"))
+    #[cfg(windows)]
+    {
+        windows::replace_file(&temporary, &path)
+    }
+    #[cfg(not(windows))]
+    {
+        fs::rename(&temporary, &path).map_err(|error| format!("无法保存桌面设置：{error}"))
+    }
 }
 
 fn start_monitor(app: AppHandle, state: AppState) {

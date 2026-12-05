@@ -245,7 +245,7 @@ button { -webkit-app-region: no-drag; }
 .modal-header h3 { margin: 4px 0 0; font-size: 22px; }
 .modal-header > button { color: #79847d; border: 0; background: transparent; font-size: 24px; }
 .field { display: grid; gap: 7px; margin-bottom: 17px; color: #5f6b64; font-size: 11px; }
-.field input { padding: 10px 11px; border: 1px solid #dce3de; border-radius: 9px; outline: 0; background: white; }
+.field input, .field select { padding: 10px 11px; border: 1px solid #dce3de; border-radius: 9px; background: white; }
 .modal-card fieldset { display: grid; gap: 7px; margin: 0; padding: 0; border: 0; }
 .modal-card legend { margin-bottom: 8px; color: #5f6b64; font-size: 11px; }
 .check-row { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid #e2e7e4; border-radius: 9px; background: white; }

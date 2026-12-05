@@ -67,6 +67,7 @@ def _read_desktop_bootstrap():
 
 
 DESKTOP_BOOTSTRAP = _read_desktop_bootstrap()
+DESKTOP_STOP_REQUESTED = threading.Event()
 
 
 from agenthub_security import (
@@ -431,10 +432,14 @@ def send_desktop_identity_proof(port):
         },
         separators=(",", ":"),
     ).encode("utf-8") + b"\n"
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-        client.settimeout(5)
-        client.connect(socket_path)
-        client.sendall(payload)
+    if os.name == "nt":
+        from agenthub_windows import send_identity
+        send_identity(socket_path, payload, DESKTOP_BOOTSTRAP["shell_pid"])
+    else:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(5)
+            client.connect(socket_path)
+            client.sendall(payload)
     # Remove all remaining launch-only material as soon as the proof is sent.
     for key in (
         "admin_token",
@@ -455,6 +460,13 @@ def start_desktop_parent_watchdog():
         raise RuntimeError("desktop shell pid is invalid")
 
     def watch():
+        if os.name == "nt":
+            from agenthub_windows import wait_for_parent_exit
+            try:
+                wait_for_parent_exit(parent_pid)
+            finally:
+                DESKTOP_STOP_REQUESTED.set()
+            return
         while True:
             time.sleep(2)
             try:
@@ -468,6 +480,16 @@ def start_desktop_parent_watchdog():
         name="tliao-parent-watchdog",
         daemon=True,
     ).start()
+
+    if os.name == "nt":
+        def control():
+            # Only the shell owns the inherited stdin. EOF also requests exit.
+            while True:
+                line = sys.stdin.buffer.readline(64)
+                if not line or line == b"shutdown\n":
+                    DESKTOP_STOP_REQUESTED.set()
+                    return
+        threading.Thread(target=control, name="tliao-desktop-control", daemon=True).start()
 
 
 def lan_ips():
@@ -770,14 +792,20 @@ def mcp_config_preview(
     return {"mcpServers": {"agenthub": {"command": command, "args": args, "env": env}}}
 
 
+def invite_connection_urls(data, port):
+    info = connect_info(port, include_token=False)
+    if data.get("connection_scope") == "local":
+        return [info["local_url"]]
+    return list(dict.fromkeys(url for url in [info["primary_url"], *info["lan_urls"], info["local_url"]] if url))
+
+
 def invite_public_payload(row, port, include_secret=False, token=None):
     data = row_to_dict(row)
     if not data:
         return None
-    info = connect_info(port, include_token=False)
-    hub_url = info["primary_url"]
-    url_candidates = [info["primary_url"], *info["lan_urls"], info["local_url"]]
-    hub_urls = ",".join(dict.fromkeys(url for url in url_candidates if url))
+    url_candidates = invite_connection_urls(data, port)
+    hub_url = url_candidates[0]
+    hub_urls = ",".join(url_candidates)
     code = data.get("code") if include_secret else None
     invite_url = f"{hub_url}/agent/v1/invites/{code}" if code else None
     slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", data["name_hint"].lower()).strip("-") or "agent"
@@ -789,6 +817,7 @@ def invite_public_payload(row, port, include_secret=False, token=None):
         "role": data["role"],
         "mode": data["mode"],
         "platform": data["platform"],
+        "connection_scope": data.get("connection_scope") or "auto",
         "agent_kind": data.get("agent_kind") or "other",
         "runtime_instance_hint": data.get("runtime_instance_hint"),
         "permission_profile": data.get("permission_profile") or "standard",
@@ -811,7 +840,7 @@ def invite_public_payload(row, port, include_secret=False, token=None):
         "expired": invite_is_expired(data),
         "hub_url": hub_url,
         "hub_urls": hub_urls,
-        "hub_url_candidates": list(dict.fromkeys(url for url in url_candidates if url)),
+        "hub_url_candidates": url_candidates,
         "raw_base": GITHUB_RAW_BASE,
         "suggested_agent_id": suggested_agent_id,
     }
@@ -1492,6 +1521,7 @@ def init_db():
               role TEXT NOT NULL,
               mode TEXT NOT NULL DEFAULT 'client',
               platform TEXT NOT NULL DEFAULT 'auto',
+              connection_scope TEXT NOT NULL DEFAULT 'auto',
               agent_kind TEXT NOT NULL DEFAULT 'other',
               runtime_instance_hint TEXT,
               permission_profile TEXT NOT NULL DEFAULT 'standard',
@@ -1746,6 +1776,8 @@ def init_db():
         if "permission_profile" not in agent_columns:
             conn.execute("ALTER TABLE agents ADD COLUMN permission_profile TEXT NOT NULL DEFAULT 'legacy'")
         invite_columns = [row["name"] for row in conn.execute("PRAGMA table_info(agent_invites)").fetchall()]
+        if "connection_scope" not in invite_columns:
+            conn.execute("ALTER TABLE agent_invites ADD COLUMN connection_scope TEXT NOT NULL DEFAULT 'auto'")
         if "agent_kind" not in invite_columns:
             conn.execute("ALTER TABLE agent_invites ADD COLUMN agent_kind TEXT NOT NULL DEFAULT 'other'")
         if "runtime_instance_hint" not in invite_columns:
@@ -5535,6 +5567,9 @@ class HubHandler(BaseHTTPRequestHandler):
         self.require_hub_unlocked("new invitations")
         data = self.read_json()
         platform = normalize_choice(data.get("platform"), {"auto", "windows", "macos", "linux"}, "auto")
+        connection_scope = data.get("connection_scope", "auto")
+        if connection_scope not in ("auto", "local"):
+            return self.send_json({"ok": False, "error": "invalid connection_scope"}, status=400)
         mode = normalize_choice(data.get("mode"), {"mcp", "client"}, "client")
         agent_kind = normalize_agent_kind(data.get("agent_kind") or data.get("agentKind"))
         role = str(data.get("role") or "agent").strip()[:80]
@@ -5566,14 +5601,14 @@ class HubHandler(BaseHTTPRequestHandler):
             cur = conn.execute(
                 """
                 INSERT INTO agent_invites(
-                  code_hash, name_hint, role, mode, platform, agent_kind,
+                  code_hash, name_hint, role, mode, platform, connection_scope, agent_kind,
                   runtime_instance_hint, permission_profile, autostart,
                   target_room_id, status, progress_stage, expires_at, created_at, updated_at
                 )
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 (
-                    hash_invite_code(code), name_hint, role, mode, platform, agent_kind,
+                    hash_invite_code(code), name_hint, role, mode, platform, connection_scope, agent_kind,
                     runtime_instance_hint, permission_profile, autostart,
                     target_room_id, "open", "waiting_open", expires_at, now, now,
                 ),
@@ -5623,18 +5658,24 @@ class HubHandler(BaseHTTPRequestHandler):
                    WHERE replaces_agent_id=? AND status='open'""",
                 (now, agent_id),
             )
+            previous = conn.execute(
+                """SELECT connection_scope FROM agent_invites
+                   WHERE claimed_by=? AND status='approved' ORDER BY id DESC LIMIT 1""",
+                (agent_id,),
+            ).fetchone()
             cur = conn.execute(
                 """INSERT INTO agent_invites(
-                     code_hash, name_hint, role, mode, platform, agent_kind,
+                     code_hash, name_hint, role, mode, platform, connection_scope, agent_kind,
                      runtime_instance_hint, permission_profile, autostart, replaces_agent_id,
                      status, verification_status, progress_stage, expires_at, created_at, updated_at
-                   ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     hash_invite_code(code),
                     agent["name"],
                     agent["role"],
                     "client",
                     "auto",
+                    previous["connection_scope"] if previous else "auto",
                     normalize_agent_kind(agent["agent_kind"]),
                     agent["runtime_instance"],
                     "standard",
@@ -5674,10 +5715,18 @@ class HubHandler(BaseHTTPRequestHandler):
             invites = [invite_payload_with_connection(conn, row, self.server.server_address[1]) for row in rows]
         self.send_json({"ok": True, "invites": invites})
 
+    def invite_visible_to_client(self, row):
+        if not row:
+            return False
+        if row["connection_scope"] != "local":
+            return True
+        plane = getattr(self, "request_plane", None) or getattr(self.server, "request_plane", "combined")
+        return plane != "agent" and is_loopback(self.client_address[0])
+
     def handle_read_invite(self, code):
         with db() as conn:
             row = conn.execute("SELECT * FROM agent_invites WHERE code_hash=?", (hash_invite_code(code),)).fetchone()
-            if not row:
+            if not self.invite_visible_to_client(row):
                 return self.send_json({"ok": False, "error": "invite not found"}, status=404)
             if invite_is_expired(row) and row["status"] == "open":
                 conn.execute("UPDATE agent_invites SET status='expired', updated_at=? WHERE id=?", (now_iso(), row["id"]))
@@ -5715,7 +5764,7 @@ class HubHandler(BaseHTTPRequestHandler):
         now = now_iso()
         with db() as conn:
             row = conn.execute("SELECT * FROM agent_invites WHERE code_hash=?", (hash_invite_code(code),)).fetchone()
-            if not row:
+            if not self.invite_visible_to_client(row):
                 return self.send_json({"ok": False, "error": "invite not found"}, status=404)
             if invite_is_expired(row) and row["status"] == "open":
                 conn.execute("UPDATE agent_invites SET status='expired', updated_at=? WHERE id=?", (now, row["id"]))
@@ -5747,7 +5796,7 @@ class HubHandler(BaseHTTPRequestHandler):
         with db() as conn:
             with immediate_transaction(conn):
                 row = conn.execute("SELECT * FROM agent_invites WHERE code_hash=?", (code_hash,)).fetchone()
-                if not row:
+                if not self.invite_visible_to_client(row):
                     return self.send_json({"ok": False, "error": "invite not found"}, status=404)
                 if invite_is_expired(row) and row["status"] == "open":
                     conn.execute("UPDATE agent_invites SET status='expired', updated_at=? WHERE id=?", (now, row["id"]))
@@ -5903,11 +5952,11 @@ class HubHandler(BaseHTTPRequestHandler):
                     seq = emit_event(conn, "invite.claim_retried", {"invite_id": row["id"], "agent_id": agent_id})
                 row = conn.execute("SELECT * FROM agent_invites WHERE id=?", (row["id"],)).fetchone()
                 agent = conn.execute("SELECT * FROM agents WHERE id=?", (agent_id,)).fetchone()
-                info = connect_info(self.server.server_address[1], include_token=False)
-                url_candidates = [info["primary_url"], *info["lan_urls"], info["local_url"]]
-                hub_urls = ",".join(dict.fromkeys(url for url in url_candidates if url))
+                url_candidates = invite_connection_urls(row_to_dict(row), self.server.server_address[1])
+                hub_url = url_candidates[0]
+                hub_urls = ",".join(url_candidates)
                 mcp_config = mcp_config_preview(
-                    info["primary_url"],
+                    hub_url,
                     hub_urls,
                     token=device_token,
                     platform=platform,
@@ -5924,7 +5973,7 @@ class HubHandler(BaseHTTPRequestHandler):
                 "installation_id": installation_id,
                 "approval_status": "pending" if row["status"] == "claimed" else agent["approval_status"],
                 "message": "connected; wait for one-tap approval in t聊",
-                "hub_url": info["primary_url"],
+                "hub_url": hub_url,
                 "hub_urls": hub_urls,
                 "token": device_token,
                 "credential_type": "device",
@@ -8321,11 +8370,21 @@ async def run_asgi_servers(bindings):
         stopping.set()
         notify_all_agent_waiters()
 
-    for signal_value in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    for signal_value in (getattr(signal, name, None) for name in ("SIGINT", "SIGTERM", "SIGHUP")):
+        if signal_value is None:
+            continue
         try:
             loop.add_signal_handler(signal_value, request_stop)
         except (NotImplementedError, RuntimeError):
             pass
+    async def desktop_stop_watch():
+        while not stopping.is_set():
+            if DESKTOP_STOP_REQUESTED.is_set():
+                request_stop()
+                return
+            await asyncio.sleep(0.1)
+
+    desktop_stop_task = asyncio.create_task(desktop_stop_watch())
     stop_task = asyncio.create_task(stopping.wait())
     done, _pending = await asyncio.wait([*tasks, stop_task], return_when=asyncio.FIRST_COMPLETED)
     if stop_task not in done:
@@ -8334,6 +8393,7 @@ async def run_asgi_servers(bindings):
         server.should_exit = True
     await asyncio.gather(*tasks, return_exceptions=True)
     stop_task.cancel()
+    desktop_stop_task.cancel()
 
 
 class BoundedThreadingHTTPServer(ThreadingHTTPServer):

@@ -4,6 +4,7 @@
   "version": "0.1.4",
   "type": "module",
   "scripts": {
+    "desktop:build:windows": "tauri build --target x86_64-pc-windows-msvc --bundles nsis",
     "dev": "vite --host 127.0.0.1",
     "build": "tsc && vite build && npm run verify:bundle",
     "build:qa": "VITE_HUB_URL=http://127.0.0.1:18765 tsc && VITE_HUB_URL=http://127.0.0.1:18765 vite build && npm run verify:bundle",

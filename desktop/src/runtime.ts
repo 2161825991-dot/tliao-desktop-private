@@ -25,6 +25,7 @@ export interface RuntimeStatus {
 
 export interface RuntimeConfig {
   shellVersion: string;
+  platform?: string;
   hubUrl: string;
   managementHost: string;
   agentPlaneEnabled: boolean;

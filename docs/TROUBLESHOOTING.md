@@ -6,6 +6,7 @@
 
 | 你在连接什么 | 从哪里开始 |
 | --- | --- |
+| Hub 和 Agent 都在同一台 Windows | 选“这台电脑（本机）”，在同一台 Windows 执行邀请。检查地址 `127.0.0.1:8765`。[单机配置与验收](windows-port/WINDOWS_LOCAL_SETUP.md) |
 | Windows 上的 OpenClaw、Codex、Claude Code 或 Hermes 要接入 Mac | Mac **Agent 管理 → 添加 Agent → 生成邀请 → 在 Windows 接入**，将 PowerShell 命令交给目标 Windows 电脑运行，再回 Mac 批准。接入走可信局域网或可达的 Tailscale 网络。[Windows 下载后排查](#windows-下载后连不上-mac) |
 | Android 手机要绑定这台 Mac | Mac **设置 → 连接手机 → 连接新手机**，手机在 t聊 内扫码，然后在 Mac 核对六位码并确认。二维码有效期为 5 分钟，生成和配对需要内测 Relay 可用。[手机二维码排查](#手机配对二维码) |
 

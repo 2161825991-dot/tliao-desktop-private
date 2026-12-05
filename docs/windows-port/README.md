@@ -5,6 +5,9 @@
 
 ## 阅读顺序
 
+Hub 和 Agent 都在同一台 Windows 时，请直接读[Windows 单机配置与验收](WINDOWS_LOCAL_SETUP.md)。
+
+本分支的实现与验证状态见 [Windows 实施状态](IMPLEMENTATION_STATUS.md)。
 1. [执行入口](00_READ_THIS_FIRST.md)说明任务边界、现状和交付物。
 2. [架构与数据流](01_ARCHITECTURE_AND_DATA_FLOW.md)说明进程和通信边界。
 3. [平台实现](02_WINDOWS_IMPLEMENTATION_GUIDE.md)列出 Windows 适配步骤。
@@ -19,7 +22,7 @@
 - Hub 版本：`2.0.0`
 - 已可构建平台：macOS ARM64
 - Windows 目标：Windows 10/11 x64
-- Windows 状态：尚未完成原生 Sidecar、Credential Manager、Named Pipe 和安装包
+- 本分支已实现原生 Sidecar、Credential Manager 和 Named Pipe。安装包及真实 Agent 收发仍需 Windows 验收。
 - GitHub `main` 为共享源码基线，私有配置和真实用户数据只保留在本机。
 - 当前 Windows 任务性质：从共享源码复现，不是从 Mac 二进制转换
 

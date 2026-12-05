@@ -767,6 +767,7 @@ export default function App() {
       )}
       {showInvite && (
         <InviteModal
+          defaultScope={config?.platform === "windows" ? "local" : "auto"}
           result={inviteResult}
           windowsCommand={inviteWindowsCommand}
           onClose={() => {
@@ -774,29 +775,27 @@ export default function App() {
             setInviteResult("");
             setInviteWindowsCommand("");
           }}
-          onCreate={async (kind, name) => {
-            if (!status.agentPlaneEnabled) {
-              const next = await setAgentPlaneEnabled(true);
-              setStatus(next);
-              setConfig(await getRuntimeConfig());
-            }
-            const operation = `invite.create:${kind}:${name}`;
+          onCreate={async (kind, name, scope) => {
+            const operation = `invite.create:${kind}:${name}:${scope}`;
             await mutationGate.current.run(operation, async (idempotencyKey) => {
-            const data = await createInvite(kind, name, idempotencyKey);
-            const invite = data.invite;
-            const text =
-              invite.ai_instructions ||
-              invite.install_command ||
-              invite.invite_url ||
-              invite.url ||
-              JSON.stringify(invite, null, 2);
-            setInviteResult(text);
-            setInviteWindowsCommand(invite.bootstrap?.commands?.windows_powershell ?? "");
-            try {
-              await navigator.clipboard.writeText(text);
-            } catch {
-              throw new Error("邀请已生成，但自动复制失败，请使用“再次复制”按钮。");
-            }
+              if (scope === "auto" && !status.agentPlaneEnabled) {
+                setStatus(await setAgentPlaneEnabled(true));
+                setConfig(await getRuntimeConfig());
+              }
+              const { invite } = await createInvite(kind, name, idempotencyKey, scope);
+              const text =
+                invite.ai_instructions ||
+                invite.install_command ||
+                invite.invite_url ||
+                invite.url ||
+                JSON.stringify(invite, null, 2);
+              setInviteResult(text);
+              setInviteWindowsCommand(invite.bootstrap?.commands?.windows_powershell ?? "");
+              try {
+                await navigator.clipboard.writeText(text);
+              } catch {
+                throw new Error("邀请已生成，请使用“复制邀请”或“复制 Windows 命令”。");
+              }
             });
           }}
         />
@@ -1459,21 +1458,25 @@ function CreateTaskModal({
 }
 
 function InviteModal({
+  defaultScope,
   onClose,
   onCreate,
   result,
   windowsCommand,
 }: {
+  defaultScope: "auto" | "local";
   onClose: () => void;
   onCreate: (
     kind: "openclaw" | "codex" | "claude-code" | "hermes",
     name: string,
+    scope: "auto" | "local",
   ) => Promise<void>;
   result: string;
   windowsCommand: string;
 }) {
   const [kind, setKind] = useState<"openclaw" | "codex" | "claude-code" | "hermes">("openclaw");
   const [name, setName] = useState("OpenClaw");
+  const [scope, setScope] = useState(defaultScope);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const submitting = useRef(false);
@@ -1487,7 +1490,7 @@ function InviteModal({
           if (submitting.current) return;
           submitting.current = true;
           setBusy(true);
-          void onCreate(kind, name.trim() || labels[kind])
+          void onCreate(kind, name.trim() || labels[kind], scope)
             .catch((cause) => setError(errorText(cause)))
             .finally(() => {
               submitting.current = false;
@@ -1502,6 +1505,13 @@ function InviteModal({
           ))}
         </div>
         <label className="field"><span>显示名称</span><input maxLength={80} onChange={(event) => setName(event.target.value)} value={name} /></label>
+        <label className="field">
+          <span>Agent 运行位置</span>
+          <select disabled={busy} value={scope} onChange={(event) => setScope(event.target.value === "local" ? "local" : "auto")}>
+            <option value="local">这台电脑（本机）</option>
+            <option value="auto">其他电脑（私网）</option>
+          </select>
+        </label>
         {result && (
           <div className="invite-result">
             <strong>邀请已生成</strong>

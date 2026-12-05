@@ -1,0 +1,102 @@
+name: Windows x64 acceptance candidate
+on:
+  push:
+    branches: ["windows/x64-shell"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-internal-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PYTHONUTF8: "1"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: 2161825991-dot/agent-hub-bootstrap
+          ref: d843ea8e50242af4c3e22f482f202a7564128d91
+          path: github-release
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/src-tauri/target
+          key: windows-x64-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
+      - name: Toolchain
+        run: |
+          rustup default stable
+          rustup target add x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw "Rust setup failed" }
+          $env:RUSTFLAGS = "--remap-path-prefix=$env:GITHUB_WORKSPACE=/tliao-build -C debuginfo=0"
+          "RUSTFLAGS=$env:RUSTFLAGS" >> $env:GITHUB_ENV
+      - name: Frontend checks
+        working-directory: desktop
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
+          npm test
+          if ($LASTEXITCODE -ne 0) { throw "frontend tests failed" }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { throw "frontend build failed" }
+      - name: Build and inspect native sidecar
+        run: ./desktop/scripts/build-windows-sidecar.ps1
+      - name: Python protocol and API regression
+        run: |
+          build/windows/venv/Scripts/python.exe -m unittest tests.test_license_debugger tests.test_relay_adapter tests.test_relay_transport tests.test_security_hardening tests.test_productization tests.test_windows_single_host -q
+          if ($LASTEXITCODE -ne 0) { throw "Hub regression failed" }
+      - name: Native supervisor lifecycle and security tests
+        run: |
+          cargo test --locked --manifest-path desktop/src-tauri/Cargo.toml --features qa -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { throw "Rust lifecycle tests failed" }
+      - name: Build NSIS installer
+        working-directory: desktop
+        run: |
+          npm run desktop:build:windows
+          if ($LASTEXITCODE -ne 0) { throw "NSIS build failed" }
+      - name: Install, launch, inspect, and uninstall
+        run: ./desktop/scripts/test-windows-install.ps1
+      - name: Collect package and hashes
+        run: |
+          New-Item -ItemType Directory -Force artifacts/windows | Out-Null
+          $Installer = Get-ChildItem desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          if (@($Installer).Count -ne 1) { throw "Expected exactly one NSIS installer" }
+          $Version = (Get-Content desktop/package.json | ConvertFrom-Json).version
+          $Name = "tliao-windows-$Version-internal-x64-setup.exe"
+          Copy-Item $Installer.FullName "artifacts/windows/$Name"
+          $Hash = (Get-FileHash "artifacts/windows/$Name" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$Hash  $Name" | Set-Content artifacts/windows/SHA256SUMS.txt -Encoding utf8NoBOM
+          @{version=$Version;platform="windows";arch="x64";signed=$false;commit=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID;sha256=$Hash;size=(Get-Item "artifacts/windows/$Name").Length;signed_protocol_fixture="passed";real_agent_round_trip="pending";manual_windows_10_11_acceptance="pending"} | ConvertTo-Json | Set-Content artifacts/windows/build-manifest.json -Encoding utf8NoBOM
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: tliao-windows-x64-internal
+          path: artifacts/windows/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-build-reports
+          path: desktop/reports/windows-*.json
+          if-no-files-found: ignore
+          retention-days: 14

@@ -5,6 +5,8 @@
 
 ## 阅读顺序
 
+Hub 和 Agent 都在同一台 Windows 时，直接从 [Windows 单机配置与验收](https://github.com/2161825991-dot/tliao-desktop-private/blob/windows/x64-shell/docs/windows-port/WINDOWS_LOCAL_SETUP.md) 开始。该分支包含本机邀请与 Windows 构建源码，Windows 安装包待原生验收。
+
 1. [执行入口](00_READ_THIS_FIRST.md)说明任务边界、现状和交付物。
 2. [架构与数据流](01_ARCHITECTURE_AND_DATA_FLOW.md)说明进程和通信边界。
 3. [平台实现](02_WINDOWS_IMPLEMENTATION_GUIDE.md)列出 Windows 适配步骤。

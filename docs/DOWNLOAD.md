@@ -13,4 +13,5 @@
 遇到安装或连接问题，先看[故障处理](TROUBLESHOOTING.md)。要核对安装包 SHA-256，见[版本基线](README.md#当前基线)。
 
 GitHub 的 **Code** 标签是源码，文件旁的版本字样是该文件的最后一次提交说明。
-**Source code (zip)**、历史 Release 和 Actions 候选产物都不是本页推荐的安装包。
+历史 Release 保留发布说明和源码标签，旧 Mac 和 Android 安装附件已下架，原下载链接不再可用。
+**Source code (zip)** 和 Actions 候选产物不是当前公开的安装包。

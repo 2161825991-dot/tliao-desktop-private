@@ -26,7 +26,7 @@
 | `tliao-macos-0.1.4-arm64.dmg` | `e7ff12f8d53e533f2c38448568db1b5e534b31210879ff903296ca8370cad539` |
 | `tliao-android-0.1.5-internal-arm64.apk` | `e84bde018765415352950fb4ded9cf8bd8342b586be96e93122495c9c5267290` |
 
-源码以 GitHub `main` 为共享基线。安装包只认对应版本的 Release 资产，`v0.1.3-internal` 同页的 Android 0.1.0 APK 属于历史制品。公开仓库仍使用内部测试包的签名和验收标准。
+源码以 GitHub `main` 为共享基线。公开 Release 只保留上表各平台当前的安装包；旧 Mac DMG 和 Android APK 附件已下架，原发布说明、标签及提交历史继续保留。公开仓库仍使用内部测试包的签名和验收标准。
 
 ### 发布状态怎么判定
 
